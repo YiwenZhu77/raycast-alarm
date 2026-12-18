@@ -80,9 +80,10 @@ private struct Card: View {
                 Image(nsImage: icon).resizable().frame(width: 48, height: 48)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .padding(4)
-                    .overlay(Circle().stroke(coral.opacity(pulse ? 0.15 : 0.85), lineWidth: 1.5)
-                        .scaleEffect(pulse ? 1.18 : 1))
-                    .shadow(color: coral.opacity(0.2), radius: 10)
+                    .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .stroke(coral.opacity(pulse ? 0.18 : 0.85), lineWidth: 1.5)
+                        .scaleEffect(pulse ? 1.12 : 1))
+                    .shadow(color: coral.opacity(0.22), radius: 10)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: payload.badgeText)
                         .font(.system(size: 11, weight: .semibold)).tracking(0.8).foregroundStyle(coral)
@@ -130,8 +131,13 @@ private struct Card: View {
             }
         }
         .overlay(alignment: .bottom) {
-            Capsule().fill(coral.opacity(0.75)).frame(height: 2.5)
-                .scaleEffect(x: elapsed ? 0 : 1, y: 1, anchor: .leading).padding(.horizontal, 22)
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.08)).frame(height: 3)
+                Capsule().fill(coral.opacity(0.85)).frame(height: 3)
+                    .scaleEffect(x: elapsed ? 0 : 1, y: 1, anchor: .leading)
+            }
+            .padding(.horizontal, 22)
+            .padding(.bottom, 8)
         }
         .clipShape(shape)
         .overlay(shape.strokeBorder(.white.opacity(0.14), lineWidth: 1))
@@ -185,7 +191,7 @@ private enum AlarmAlert {
             return
         }
 
-        let panel = AlarmPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+        let panel = AlarmPanel(contentRect: .zero, styleMask: [.borderless],
                                backing: .buffered, defer: false)
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -221,6 +227,8 @@ private enum AlarmAlert {
             return source
         }
         app.finishLaunching()
+        app.activate(ignoringOtherApps: true)
+        panel.orderFrontRegardless()
         panel.makeKeyAndOrderFront(nil)
         DispatchQueue.main.asyncAfter(deadline: .now() + p.timeoutSeconds) { finish(Response(action: "timeout")) }
         withExtendedLifetime(signals) { app.run() }
