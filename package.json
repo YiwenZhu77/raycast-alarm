@@ -1,0 +1,313 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "raycast-alarm",
+  "title": "Alarm",
+  "icon": "extension-icon.png",
+  "description": "Schedule bilingual alarms with recurring reminders and automatic snooze",
+  "platforms": [
+    "macOS"
+  ],
+  "license": "MIT",
+  "categories": [
+    "Productivity"
+  ],
+  "commands": [
+    {
+      "name": "manage-alarms",
+      "title": "Manage Alarms",
+      "mode": "view",
+      "description": "Search, create and edit alarms",
+      "icon": "extension-icon.png"
+    },
+    {
+      "name": "quick-alarm",
+      "title": "Quick Alarm",
+      "mode": "no-view",
+      "description": "Set an alarm in English or Chinese",
+      "icon": "extension-icon.png",
+      "arguments": [
+        {
+          "name": "query",
+          "type": "text",
+          "required": true,
+          "placeholder": "30m tea · 7:30am standup · 明早7点"
+        }
+      ]
+    },
+    {
+      "name": "menu-bar-alarms",
+      "title": "Alarm Menu Bar",
+      "mode": "menu-bar",
+      "description": "See the next alarm and respond to reminders",
+      "icon": "extension-icon.png",
+      "interval": "1m"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "defaultSound",
+      "title": "Default Sound",
+      "description": "Default Sound for alarms",
+      "required": false,
+      "default": "Glass",
+      "type": "dropdown",
+      "data": [
+        {
+          "title": "Basso",
+          "value": "Basso"
+        },
+        {
+          "title": "Blow",
+          "value": "Blow"
+        },
+        {
+          "title": "Bottle",
+          "value": "Bottle"
+        },
+        {
+          "title": "Frog",
+          "value": "Frog"
+        },
+        {
+          "title": "Funk",
+          "value": "Funk"
+        },
+        {
+          "title": "Glass",
+          "value": "Glass"
+        },
+        {
+          "title": "Hero",
+          "value": "Hero"
+        },
+        {
+          "title": "Morse",
+          "value": "Morse"
+        },
+        {
+          "title": "Ping",
+          "value": "Ping"
+        },
+        {
+          "title": "Pop",
+          "value": "Pop"
+        },
+        {
+          "title": "Purr",
+          "value": "Purr"
+        },
+        {
+          "title": "Sosumi",
+          "value": "Sosumi"
+        },
+        {
+          "title": "Submarine",
+          "value": "Submarine"
+        },
+        {
+          "title": "Tink",
+          "value": "Tink"
+        }
+      ]
+    },
+    {
+      "name": "soundVolume",
+      "title": "Sound Volume",
+      "description": "Sound Volume for alarms",
+      "required": false,
+      "default": "0.8",
+      "type": "dropdown",
+      "data": [
+        {
+          "title": "0.4",
+          "value": "0.4"
+        },
+        {
+          "title": "0.6",
+          "value": "0.6"
+        },
+        {
+          "title": "0.8",
+          "value": "0.8"
+        },
+        {
+          "title": "1.0",
+          "value": "1.0"
+        }
+      ]
+    },
+    {
+      "name": "ringDurationSeconds",
+      "title": "Ring Duration (Seconds)",
+      "description": "Ring Duration (Seconds) for alarms",
+      "required": false,
+      "default": "45",
+      "type": "dropdown",
+      "data": [
+        {
+          "title": "30",
+          "value": "30"
+        },
+        {
+          "title": "45",
+          "value": "45"
+        },
+        {
+          "title": "60",
+          "value": "60"
+        },
+        {
+          "title": "90",
+          "value": "90"
+        }
+      ]
+    },
+    {
+      "name": "autoSnoozeEnabled",
+      "title": "Auto-Snooze",
+      "description": "Auto-Snooze for alarms",
+      "required": false,
+      "default": true,
+      "type": "checkbox",
+      "label": "Enable Auto-Snooze"
+    },
+    {
+      "name": "autoSnoozeIntervalMinutes",
+      "title": "Auto-Snooze Interval (Minutes)",
+      "description": "Auto-Snooze Interval (Minutes) for alarms",
+      "required": false,
+      "default": "5",
+      "type": "dropdown",
+      "data": [
+        {
+          "title": "1",
+          "value": "1"
+        },
+        {
+          "title": "3",
+          "value": "3"
+        },
+        {
+          "title": "5",
+          "value": "5"
+        },
+        {
+          "title": "10",
+          "value": "10"
+        },
+        {
+          "title": "15",
+          "value": "15"
+        }
+      ]
+    },
+    {
+      "name": "autoSnoozeMaxCount",
+      "title": "Auto-Snooze Limit",
+      "description": "Auto-Snooze Limit for alarms",
+      "required": false,
+      "default": "5",
+      "type": "dropdown",
+      "data": [
+        {
+          "title": "3",
+          "value": "3"
+        },
+        {
+          "title": "5",
+          "value": "5"
+        },
+        {
+          "title": "10",
+          "value": "10"
+        },
+        {
+          "title": "unlimited",
+          "value": "unlimited"
+        }
+      ]
+    },
+    {
+      "name": "defaultSnoozeMinutes",
+      "title": "Snooze (Minutes)",
+      "description": "Snooze (Minutes) for alarms",
+      "required": false,
+      "default": "5",
+      "type": "dropdown",
+      "data": [
+        {
+          "title": "5",
+          "value": "5"
+        },
+        {
+          "title": "10",
+          "value": "10"
+        },
+        {
+          "title": "15",
+          "value": "15"
+        }
+      ]
+    },
+    {
+      "name": "menuBarDisplayMode",
+      "title": "Menu Bar Display",
+      "description": "Menu Bar Display for alarms",
+      "required": false,
+      "default": "smart",
+      "type": "dropdown",
+      "data": [
+        {
+          "title": "smart",
+          "value": "smart"
+        },
+        {
+          "title": "time",
+          "value": "time"
+        },
+        {
+          "title": "icon-only",
+          "value": "icon-only"
+        }
+      ]
+    },
+    {
+      "name": "hideMenuBarWhenEmpty",
+      "title": "Empty Menu Bar",
+      "description": "Empty Menu Bar for alarms",
+      "required": false,
+      "default": false,
+      "type": "checkbox",
+      "label": "Hide when no active alarms"
+    }
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "ray lint",
+    "build": "ray build -e dist",
+    "dev": "ray develop",
+    "runner": "esbuild src/backend/runner.ts --bundle --platform=node --format=esm --target=node22 --footer:js=\"await main();\" --outfile=assets/alarm-runner.mjs",
+    "pretest": "npm run runner",
+    "predev": "npm run runner",
+    "prebuild": "npm run runner",
+    "prepare": "npm run runner"
+  },
+  "dependencies": {
+    "@raycast/api": "^2.18.0",
+    "@raycast/utils": "^2.3.3",
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.2.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "esbuild": "^0.28.2",
+    "eslint": "^9.39.5",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "type": "module",
+  "author": "yiwenzhu77"
+}

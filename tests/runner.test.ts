@@ -1,0 +1,68 @@
+import { it, expect, vi } from "vitest";
+import * as runner from "../src/backend/runner";
+import { DEFAULT_SETTINGS as settings } from "../src/core/types";
+import { createAlarmFromFields } from "../src/core/state-machine";
+import { updateStore, readStore, readRunnerLock } from "../src/core/store";
+import { formatAlertPayload } from "../src/core/formatters";
+it("ramps and escalates", () => {
+  expect([0, 1, 2, 3].map((i) => runner.volumeAt(1, i, 0))).toEqual([
+    0.5, 0.75, 1, 1,
+  ]);
+  expect(runner.volumeAt(1, 0, 1)).toBe(0.75);
+});
+it("defaults Return to snooze, Escape to dismiss", () => {
+  const script = runner.alertScript(settings);
+  expect(script).toContain('default button "Snooze 5 min"');
+  expect(script).toContain('cancel button "Dismiss"');
+  expect(script).toContain("giving up after 45");
+  expect(script).not.toContain("with icon");
+  expect(script).toContain("system attribute");
+});
+it("waits through wall-clock drift", async () => {
+  let time = 100;
+  await runner.waitUntil(
+    210,
+    () => time,
+    async (ms) => {
+      time += Math.max(1, ms - 10);
+    },
+  );
+  expect(time).toBe(210);
+});
+it("claims once, batches, and cannot overwrite individual dismissals", async () => {
+  const now = new Date();
+  const alarm = () =>
+    createAlarmFromFields({
+      title: "Tea",
+      tags: [],
+      triggerAt: now,
+      hour: 8,
+      minute: 0,
+      second: 0,
+      recurrence: { kind: "none" },
+    });
+  const a = alarm(),
+    b = alarm();
+  updateStore(() => [a, b]);
+  const ring = vi.fn(async () => {
+    expect(readRunnerLock()?.alarmIds).toEqual([a.id, b.id]);
+    expect(formatAlertPayload(readStore().alarms, settings).title).toBe(
+      "2 alarms",
+    );
+    updateStore((rows) => rows.filter((x) => x.id !== a.id));
+    return 5;
+  });
+  await runner.runSession(ring, vi.fn());
+  expect(ring).toHaveBeenCalledOnce();
+  expect(readStore().alarms.map((x) => x.status)).toEqual(["snoozed"]);
+  expect(readRunnerLock()).toBeNull();
+});
+it("compiles the native AppleScript without displaying it", async () => {
+  const { execFileSync } = await import("node:child_process");
+  execFileSync("/usr/bin/osacompile", [
+    "-o",
+    process.env.RAYCAST_ALARM_DATA_DIR + "/dialog.scpt",
+    "-e",
+    runner.alertScript(settings),
+  ]);
+});
