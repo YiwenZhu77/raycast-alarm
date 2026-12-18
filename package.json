@@ -47,75 +47,91 @@
     {
       "name": "defaultSound",
       "title": "Default Sound",
-      "description": "System sound played when an alarm rings.",
+      "description": "Alarm ringtone or classic system sound.",
       "required": false,
-      "default": "Glass",
+      "default": "Radar",
       "type": "dropdown",
       "data": [
         {
-          "title": "Basso",
-          "value": "Basso"
+          "title": "Radar (Default)",
+          "value": "Radar"
         },
         {
-          "title": "Blow",
-          "value": "Blow"
+          "title": "Radial",
+          "value": "Radial"
         },
         {
-          "title": "Bottle",
-          "value": "Bottle"
+          "title": "Alarm",
+          "value": "Alarm"
         },
         {
-          "title": "Frog",
-          "value": "Frog"
+          "title": "Beacon",
+          "value": "Beacon"
         },
         {
-          "title": "Funk",
-          "value": "Funk"
+          "title": "Reflection",
+          "value": "Reflection"
         },
         {
-          "title": "Glass",
-          "value": "Glass"
+          "title": "Daybreak",
+          "value": "Daybreak"
+        },
+        {
+          "title": "Signal",
+          "value": "Signal"
+        },
+        {
+          "title": "Chimes",
+          "value": "Chimes"
+        },
+        {
+          "title": "Bell Tower",
+          "value": "Bell Tower"
+        },
+        {
+          "title": "Apex",
+          "value": "Apex"
+        },
+        {
+          "title": "Circuit",
+          "value": "Circuit"
+        },
+        {
+          "title": "Uplift",
+          "value": "Uplift"
         },
         {
           "title": "Hero",
           "value": "Hero"
         },
         {
-          "title": "Morse",
-          "value": "Morse"
-        },
-        {
-          "title": "Ping",
-          "value": "Ping"
-        },
-        {
-          "title": "Pop",
-          "value": "Pop"
-        },
-        {
-          "title": "Purr",
-          "value": "Purr"
-        },
-        {
-          "title": "Sosumi",
-          "value": "Sosumi"
+          "title": "Glass",
+          "value": "Glass"
         },
         {
           "title": "Submarine",
           "value": "Submarine"
         },
         {
-          "title": "Tink",
-          "value": "Tink"
+          "title": "Ping",
+          "value": "Ping"
+        },
+        {
+          "title": "Funk",
+          "value": "Funk"
+        },
+        {
+          "title": "Sosumi",
+          "value": "Sosumi"
         }
       ]
     },
     {
       "name": "soundVolume",
       "title": "Sound Volume",
-      "description": "Ringing starts at half this volume and ramps up each loop.",
+      "description": "Ringing starts at 75% of this volume. Automatic reminders start at full target volume.",
       "required": false,
-      "default": "0.8",
+      "default": "1.0",
       "type": "dropdown",
       "data": [
         {
@@ -287,11 +303,12 @@
     "lint": "ray lint",
     "build": "ray build -e dist",
     "dev": "ray develop",
-    "runner": "esbuild src/backend/runner.ts --bundle --platform=node --format=esm --target=node22 --footer:js=\"await main();\" --outfile=assets/alarm-runner.mjs",
+    "runner": "npm run native && esbuild src/backend/runner.ts --bundle --platform=node --format=esm --target=node22 --footer:js=\"await main();\" --outfile=assets/alarm-runner.mjs",
     "pretest": "npm run runner",
     "predev": "npm run runner",
     "prebuild": "npm run runner",
-    "prepare": "npm run runner"
+    "prepare": "npm run runner",
+    "native": "swiftc -O -parse-as-library -framework AppKit -framework SwiftUI native/AlarmAlert.swift -o assets/alarm-alert"
   },
   "dependencies": {
     "@raycast/api": "^2.18.0",

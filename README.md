@@ -4,7 +4,7 @@ Set alarms in English or Chinese on macOS. After setup, a single user LaunchAgen
 
 ## Local install
 
-Install Raycast and Node.js 22 or newer on macOS, then run these commands from the project root.
+Install Raycast, the Xcode Command Line Tools (Swift), and Node.js 22 or newer on macOS, then run these commands from the project root.
 
 ```sh
 npm ci
@@ -39,7 +39,7 @@ Raycast reserves ⌘K for Actions and ⌘, for app preferences. Use ⇧⌘, for 
 
 ## Ringing and recovery
 
-Return in the native alert snoozes for the configured interval. Escape dismisses. Simultaneous alarms share one alert and a rising sound loop. Respond to individual alarms in Raycast or use the dialog for all remaining alarms. Ignored alerts retry according to Auto-Snooze preferences. Missed recurring alarms keep their regular schedule. Completed one-offs disappear from Off after 24 hours.
+Return in the native alert snoozes for the configured interval. Space snoozes for twice that interval. Escape dismisses. Radar is the default at 100% target volume. Sound previews last up to four seconds. If a ringtone is unavailable, playback falls back to a matching system sound or Hero. Simultaneous alarms share one alert and a rising sound loop. Respond to individual alarms in Raycast or use the dialog for all remaining alarms. Ignored alerts retry according to Auto-Snooze preferences. Missed recurring alarms keep their regular schedule. Completed one-offs disappear from Off after 24 hours.
 
 The Mac must be awake and signed in to ring on time. Sleep can delay delivery, and full-screen apps, Focus, a locked screen, muted output and notification permissions can limit alerts. Alarms more than 12 hours late are marked missed. The menu refreshes about once a minute and can lag behind the runner.
 

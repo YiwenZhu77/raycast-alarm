@@ -9,6 +9,12 @@ it("ignores delayed errors from a superseded preview", () => {
   previewSound("Glass", 1);
   previewSound("Ping", 1);
   const [old, current] = vi.mocked(spawn).mock.results.map((r) => r.value);
+  expect(old.kill).toHaveBeenCalledOnce();
+  expect(spawn).toHaveBeenLastCalledWith(
+    "/usr/bin/afplay",
+    ["-v", "1", "-t", "4", "/System/Library/Sounds/Ping.aiff"],
+    expect.anything(),
+  );
   old.emit("error", Error("old"));
   expect(current.kill).not.toHaveBeenCalled();
   stopSoundPreview();

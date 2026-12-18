@@ -119,6 +119,12 @@ it("uses date labels for distant HUDs", () => {
 it("separates alarm time from missed trigger and shares the sleep footer", () => {
   const a = { ...alarm(), title: "", tags: [], hour: 7 };
   expect(f.formatAlertPayload([a], settings, now)).toEqual({
+    headline: "07:30",
+    timeText: "07:30",
+    titleText: "Alarm",
+    badgeText: "ALARM",
+    tags: [],
+    lines: [],
     title: "07:30",
     body: "Return snoozes 5 min · Esc dismisses",
   });

@@ -60,8 +60,8 @@ export interface AlarmSettings {
   hideMenuBarWhenEmpty: boolean;
 }
 export const DEFAULT_SETTINGS: AlarmSettings = {
-  defaultSound: "Glass",
-  soundVolume: 0.8,
+  defaultSound: "Radar",
+  soundVolume: 1,
   ringDurationSeconds: 45,
   autoSnoozeEnabled: true,
   autoSnoozeIntervalMinutes: 5,

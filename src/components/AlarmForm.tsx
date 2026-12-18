@@ -8,11 +8,11 @@ import {
 import { computeNextOccurrence } from "../core/recurrence";
 import { formatPreview, formatTime24 } from "../core/formatters";
 import {
-  SYSTEM_SOUNDS,
   type Alarm,
   type RecurrenceKind,
   type RecurrenceRule,
 } from "../core/types";
+import { SOUNDS } from "../core/sounds";
 import { previewSound, stopSoundPreview } from "../backend/scheduler";
 import { changeAlarm, mutate, preferences, report } from "../lib/preferences";
 type Props = { alarm?: Alarm; query?: string; onSaved: () => void };
@@ -214,7 +214,10 @@ export function AlarmForm({ alarm, query, onSaved }: Props) {
           title={"Default · " + settings.defaultSound}
           value=""
         />
-        {SYSTEM_SOUNDS.map((v) => (
+        {alarm?.sound && !SOUNDS.includes(alarm.sound) && (
+          <Form.Dropdown.Item title={alarm.sound} value={alarm.sound} />
+        )}
+        {SOUNDS.map((v) => (
           <Form.Dropdown.Item key={v} title={v} value={v} />
         ))}
       </Form.Dropdown>

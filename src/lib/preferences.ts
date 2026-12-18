@@ -19,6 +19,7 @@ import {
   syncSchedule,
 } from "../backend/scheduler";
 
+import { SOUNDS } from "../core/sounds";
 import { recover } from "../backend/runner";
 import { parseAlarmInput } from "../core/parser";
 import { createAlarmFromParsed } from "../core/state-machine";
@@ -28,7 +29,7 @@ export function preferences(): AlarmSettings {
     values.includes(Number(p[key])) ? Number(p[key]) : Number(defaults[key]);
   const mode = p.menuBarDisplayMode;
   return {
-    defaultSound: SYSTEM_SOUNDS.includes(String(p.defaultSound))
+    defaultSound: [...SOUNDS, ...SYSTEM_SOUNDS].includes(String(p.defaultSound))
       ? String(p.defaultSound)
       : defaults.defaultSound,
     soundVolume: number("soundVolume", [0.4, 0.6, 0.8, 1]),

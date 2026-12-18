@@ -32,10 +32,10 @@ function read<T>(file: string, fallback: T): T {
     throw error;
   }
 }
-export function atomicWrite(path: string, text: string) {
+export function atomicWrite(path: string, text: string | Buffer, mode = 0o600) {
   const tmp = path + "." + randomUUID() + ".tmp";
   try {
-    writeFileSync(tmp, text, { mode: 0o600 });
+    writeFileSync(tmp, text, { mode });
     renameSync(tmp, path);
   } finally {
     rmSync(tmp, { force: true });

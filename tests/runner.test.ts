@@ -6,9 +6,9 @@ import { updateStore, readStore, readRunnerLock } from "../src/core/store";
 import { formatAlertPayload } from "../src/core/formatters";
 it("ramps and escalates", () => {
   expect([0, 1, 2, 3].map((i) => runner.volumeAt(1, i, 0))).toEqual([
-    0.5, 0.75, 1, 1,
+    0.75, 0.9, 1, 1,
   ]);
-  expect(runner.volumeAt(1, 0, 1)).toBe(0.75);
+  expect(runner.volumeAt(1, 0, 1)).toBe(1);
 });
 it("defaults Return to snooze, Escape to dismiss", () => {
   const script = runner.alertScript(settings);
@@ -16,7 +16,8 @@ it("defaults Return to snooze, Escape to dismiss", () => {
   expect(script).toContain('cancel button "Dismiss"');
   expect(script).toContain("giving up after 45");
   expect(script).not.toContain("with icon");
-  expect(script).toContain("system attribute");
+  expect(script).not.toContain("system attribute");
+  expect(script).toContain("on run argv");
 });
 it("waits through wall-clock drift", async () => {
   let time = 100;
@@ -140,4 +141,15 @@ it("refreshes an open dialog when a second alarm becomes due", async () => {
   }, vi.fn());
   expect(batches).toEqual([1, 2]);
   expect(readRunnerLock()).toBeNull();
+});
+it("passes unicode to osascript without interpolating it", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const title = '测试 · "Tea"';
+  expect(
+    execFileSync(
+      "/usr/bin/osascript",
+      runner.scriptArgs("on run argv\nreturn item 1 of argv\nend run", title),
+      { encoding: "utf8" },
+    ).trim(),
+  ).toBe(title);
 });

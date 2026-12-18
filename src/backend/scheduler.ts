@@ -19,7 +19,8 @@ import {
   writeStopSignal,
 } from "../core/store";
 import { findNextScheduledAlarm } from "../core/state-machine";
-import { SYSTEM_SOUNDS, type RunnerLock } from "../core/types";
+import { resolveSoundPath } from "../core/sounds";
+import { type RunnerLock } from "../core/types";
 import { buildRunnerScript } from "./runner-source";
 const label = "com.raycast-alarm.scheduler";
 const domain = "gui/" + process.getuid!();
@@ -53,13 +54,29 @@ export function nodePath(check = executable) {
   if (!node) throw Error("Install Node.js to schedule alarms");
   return node;
 }
-export function ensureRunnerDeployed(script: string) {
-  deployIfChanged(script);
+export function ensureRunnerDeployed(script: string, assetsPath?: string) {
+  deployIfChanged(script, assetsPath);
   return runnerPath();
 }
-function deployIfChanged(script: string) {
+const companions = ["alarm-alert", "extension-icon.png"];
+function deployIfChanged(
+  script: string,
+  assetsPath = join(process.cwd(), "assets"),
+) {
   const file = runnerPath();
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  for (const name of companions) {
+    const target = join(dirname(file), name);
+    const source = join(assetsPath, name);
+    if (!existsSync(source)) continue;
+    const bytes = readFileSync(source);
+    if (
+      !existsSync(target) ||
+      !readFileSync(target).equals(bytes) ||
+      (name === "alarm-alert" && !executable(target))
+    )
+      atomicWrite(target, bytes, name === "alarm-alert" ? 0o755 : 0o600);
+  }
   if (existsSync(file) && readFileSync(file, "utf8") === script) return false;
   atomicWrite(file, script);
   return true;
@@ -218,7 +235,7 @@ function schedule(
       } else {
         const redeployed =
           caller === "raycast" &&
-          deployIfChanged(buildRunnerScript(assetsPath));
+          deployIfChanged(buildRunnerScript(assetsPath), assetsPath);
         const binary = node ?? nodePath();
         if (!executable(binary)) throw Error("Node is not executable");
         const now = clock ?? new Date(),
@@ -293,6 +310,8 @@ export function uninstallScheduler() {
   if (readStore().alarms.some((a) => a.enabled))
     throw Error("Turn off active alarms first");
   syncSchedule({ caller: "raycast" });
+  for (const name of companions)
+    rmSync(join(dirname(runnerPath()), name), { force: true });
   rmSync(runnerPath(), { force: true });
 }
 let preview: ChildProcess | null = null;
@@ -302,10 +321,10 @@ export function stopSoundPreview() {
 }
 export function previewSound(sound: string, volume: number) {
   stopSoundPreview();
-  if (!SYSTEM_SOUNDS.includes(sound)) return;
+
   const child = spawn(
     "/usr/bin/afplay",
-    ["-v", String(volume), "/System/Library/Sounds/" + sound + ".aiff"],
+    ["-v", String(volume), "-t", "4", resolveSoundPath(sound)],
     { stdio: "ignore" },
   );
   preview = child;

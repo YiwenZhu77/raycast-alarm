@@ -122,7 +122,7 @@ it("shows units and examples in preferences", () => {
   expect(
     prefs.map((p: { data?: { title: string }[] }) => p.data?.[0].title),
   ).toEqual([
-    "Basso",
+    "Radar (Default)",
     "40%",
     "30 seconds",
     undefined,

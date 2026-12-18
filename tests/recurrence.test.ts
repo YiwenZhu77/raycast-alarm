@@ -6,7 +6,8 @@ import {
 import { DEFAULT_SETTINGS, SYSTEM_SOUNDS } from "../src/core/types";
 it("uses system sounds and effective defaults", () => {
   expect(SYSTEM_SOUNDS).toHaveLength(14);
-  expect(DEFAULT_SETTINGS.soundVolume).toBe(0.8);
+  expect(DEFAULT_SETTINGS.soundVolume).toBe(1);
+  expect(DEFAULT_SETTINGS.defaultSound).toBe("Radar");
 });
 it("advances strictly in local calendar time", () => {
   const fri = new Date(2026, 11, 18, 8);

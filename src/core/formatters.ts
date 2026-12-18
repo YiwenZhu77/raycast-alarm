@@ -190,19 +190,43 @@ export function formatAlertPayload(
     ]
       .filter(Boolean)
       .join(" · ");
-  if (rows.length === 1)
-    return {
-      title: title(rows[0]),
-      body:
-        detail(rows[0]) ||
-        "Return snoozes " + s.defaultSnoozeMinutes + " min · Esc dismisses",
-    };
+  const first = rows[0];
+  const multi = rows.length > 1;
+  const headline = multi ? rows.length + " alarms" : title(first);
+  const asleep = rows.some(late);
+  const lines = multi
+    ? rows.map((a) => [title(a), detail(a)].filter(Boolean).join(" · "))
+    : [];
+  const reminder = formatSnoozeReminderLine(
+    first.autoSnoozeCount,
+    first.autoSnoozeMaxCount ?? s.autoSnoozeMaxCount,
+  );
   return {
-    title: rows.length + " alarms",
-    body:
-      rows
-        .map((a) => [title(a), detail(a)].filter(Boolean).join(" · "))
-        .join("\n") + (rows.some(late) ? "\n\nyour Mac was asleep" : ""),
+    title: headline,
+    headline,
+    body: multi
+      ? lines.join("\n") + (asleep ? "\n\nyour Mac was asleep" : "")
+      : detail(first) ||
+        "Return snoozes " + s.defaultSnoozeMinutes + " min · Esc dismisses",
+    timeText: formatTime24(first),
+    titleText: first.title.trim() || "Alarm",
+    badgeText: multi
+      ? headline.toUpperCase()
+      : asleep
+        ? "MISSED WHILE ASLEEP"
+        : first.autoSnoozeCount
+          ? reminder.toUpperCase()
+          : "ALARM",
+    tags: [
+      ...first.tags.map((t) => "#" + t),
+      formatRecurrenceShort(first.recurrence),
+    ].filter(Boolean),
+    lines: [
+      ...lines.slice(1),
+      ...(asleep
+        ? [multi ? "Your Mac was asleep" : "Scheduled for " + alarmTime(first)]
+        : []),
+    ],
   };
 }
 export function formatSnoozeProgress(count: number, max: number | "unlimited") {

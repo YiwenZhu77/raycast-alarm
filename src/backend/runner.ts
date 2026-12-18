@@ -1,7 +1,9 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { SYSTEM_SOUNDS, type Alarm, type AlarmSettings } from "../core/types";
+import { join } from "node:path";
+import { resolveSoundPath } from "../core/sounds";
+import { type Alarm, type AlarmSettings } from "../core/types";
 import {
   alarmTime,
   formatAlertPayload,
@@ -9,6 +11,7 @@ import {
   formatTime24,
 } from "../core/formatters";
 import {
+  getDataDir,
   clearRunnerLock,
   clearStopSignal,
   readRunnerLock,
@@ -30,7 +33,7 @@ import {
 } from "../core/state-machine";
 import { isRunner, syncSchedule } from "./scheduler";
 export const volumeAt = (target: number, round: number, count: number) =>
-  target * Math.min(1, 0.5 + 0.25 * (round + count));
+  target * (count >= 1 ? 1 : ([0.75, 0.9, 1][round] ?? 1));
 export async function waitUntil(
   target: number,
   clock = Date.now,
@@ -44,14 +47,16 @@ export async function waitUntil(
 }
 export function alertScript(s: AlarmSettings) {
   const n = Number(s.defaultSnoozeMinutes);
-  return `activate
+  return `on run argv
+activate
 try
- set answer to display alert (system attribute "ALARM_TITLE") message (system attribute "ALARM_BODY") buttons {"Dismiss", "Snooze ${2 * n} min", "Snooze ${n} min"} default button "Snooze ${n} min" cancel button "Dismiss" giving up after ${Number(s.ringDurationSeconds)}
+ set answer to display alert (item 1 of argv) message (item 2 of argv) buttons {"Dismiss", "Snooze ${2 * n} min", "Snooze ${n} min"} default button "Snooze ${n} min" cancel button "Dismiss" giving up after ${Number(s.ringDurationSeconds)}
  if gave up of answer then return "timeout"
  return button returned of answer
 on error number -128
  return "Dismiss"
-end try`;
+end try
+end run`;
 }
 function finished(child: ChildProcess) {
   return new Promise<void>((resolve) => {
@@ -93,6 +98,23 @@ export function dialogResult(
 ) {
   if (code !== 0) return undefined;
   const text = output.trim();
+  if (text.startsWith("{")) {
+    try {
+      const result = JSON.parse(text);
+      if (result.action === "dismiss") return 0;
+      if (result.action === "timeout") return null;
+      if (
+        result.action === "snooze" &&
+        [s.defaultSnoozeMinutes, 2 * s.defaultSnoozeMinutes].includes(
+          result.minutes,
+        )
+      )
+        return Number(result.minutes);
+    } catch {
+      return undefined;
+    }
+    return undefined;
+  }
   if (text === "Dismiss") return 0;
   if (text === "timeout") return null;
   for (const m of [s.defaultSnoozeMinutes, 2 * s.defaultSnoozeMinutes])
@@ -101,36 +123,50 @@ export function dialogResult(
 async function ring(rows: Alarm[], s: AlarmSettings) {
   const a = rows[0],
     session = a.ringingSessionId!;
-  const sound = a.sound ?? s.defaultSound;
+  const sound = resolveSoundPath(a.sound ?? s.defaultSound);
   let stopping = false,
     player: ChildProcess | undefined;
   const audio = async () => {
     for (let i = 0; !stopping; i++) {
       const volume = volumeAt(a.volume ?? s.soundVolume, i, a.autoSnoozeCount);
-      player = spawn(
-        "/usr/bin/afplay",
-        [
-          "-v",
-          String(volume),
-          "/System/Library/Sounds/" +
-            (SYSTEM_SOUNDS.includes(sound) ? sound : "Glass") +
-            ".aiff",
-        ],
-        { stdio: "ignore" },
-      );
+      player = spawn("/usr/bin/afplay", ["-v", String(volume), sound], {
+        stdio: "ignore",
+      });
       await finished(player);
-      if (!stopping) await sleep(600);
+      if (!stopping) await sleep(250);
     }
   };
-  const { title, body } = formatAlertPayload(rows, s);
-  const dialog = spawn("/usr/bin/osascript", ["-e", alertScript(s)], {
-    env: { ...process.env, ALARM_TITLE: title, ALARM_BODY: body },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  let output = "",
-    errors = "";
-  dialog.stderr.on("data", (chunk) => (errors += chunk));
-  dialog.stdout.on("data", (chunk) => (output += chunk));
+  const payload = formatAlertPayload(rows, s);
+  const bin = join(getDataDir(), "bin");
+  let dialog: ChildProcess | undefined;
+  async function showDialog(native: boolean) {
+    const child = native
+      ? spawn(join(bin, "alarm-alert"), [], { stdio: "pipe" })
+      : spawn(
+          "/usr/bin/osascript",
+          scriptArgs(alertScript(s), payload.headline, payload.body),
+          { stdio: ["ignore", "pipe", "pipe"] },
+        );
+    dialog = child;
+    let output = "";
+    child.stdout.on("data", (chunk) => (output += chunk));
+    child.stderr.resume();
+    if (native && child.stdin) {
+      // A failed exec can close stdin before the write finishes.
+      child.stdin.on("error", () => undefined);
+      child.stdin.end(
+        JSON.stringify({
+          ...payload,
+          iconPath: join(bin, "extension-icon.png"),
+          snoozeMinutes: s.defaultSnoozeMinutes,
+          secondSnoozeMinutes: 2 * s.defaultSnoozeMinutes,
+          timeoutSeconds: s.ringDurationSeconds,
+        }),
+      );
+    }
+    await finished(child);
+    return dialogResult(child.exitCode, output, s);
+  }
   const playing = audio();
   let stop!: () => void, refresh!: () => void;
   const stopped = new Promise<null | "refresh">((resolve) => {
@@ -146,13 +182,12 @@ async function ring(rows: Alarm[], s: AlarmSettings) {
   process.on("SIGTERM", stop);
   const timer = setTimeout(stop, (s.ringDurationSeconds + 5) * 1000);
   try {
-    const answer = finished(dialog).then(async () => {
-      const result = dialogResult(dialog.exitCode, output, s);
-      if (result !== undefined) return result;
-      if (errors) console.error("Alarm dialog failed", errors.trim());
-      // A failed dialog must not silence the alarm prematurely.
-      return stopped;
-    });
+    const answer = (async () => {
+      let result = await showDialog(true);
+      if (result === undefined && !stopping) result = await showDialog(false);
+      // Keep ringing until the watchdog expires if neither UI is available.
+      return result === undefined ? stopped : result;
+    })();
     return await Promise.race([answer, stopped]);
   } finally {
     stopping = true;
@@ -163,17 +198,18 @@ async function ring(rows: Alarm[], s: AlarmSettings) {
     process.off("SIGTERM", stop);
   }
 }
+export function scriptArgs(script: string, ...args: string[]) {
+  return ["-e", script, "--", ...args];
+}
 export function notify(text: string, title = "Alarm") {
   const child = spawn(
     "/usr/bin/osascript",
-    [
-      "-e",
-      'display notification (system attribute "ALARM_TEXT") with title (system attribute "ALARM_TITLE")',
-    ],
-    {
-      env: { ...process.env, ALARM_TEXT: text, ALARM_TITLE: title },
-      stdio: "ignore",
-    },
+    scriptArgs(
+      "on run argv\ndisplay notification (item 1 of argv) with title (item 2 of argv)\nend run",
+      text,
+      title,
+    ),
+    { stdio: "ignore" },
   );
   child.on("error", () => undefined);
   child.unref();
