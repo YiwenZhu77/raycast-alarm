@@ -2,7 +2,7 @@
 
 - **文档版本**：v1.1（已合入多 AI 功能工程审阅 GPT-6.3 Astra 与交互审美审阅 Claude Opus 5.5 结论）
 - **日期**：2026-12-18
-- **工作区**：`/Users/yiwen/work/raycast-alarm`
+- **工作区**：`./`（`raycast-alarm`）
 - **目标平台**：macOS（已验证 macOS 26.6 + Node 26.12 + Raycast）
 - **技术栈**：TypeScript, React 19, `@raycast/api` (^2.18.0), `@raycast/utils` (^2.3.3), Vitest, macOS `launchd` + `afplay` + `osascript`
 

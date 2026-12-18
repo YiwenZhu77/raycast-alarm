@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript, React 19, `@raycast/api` (^2.18.0), `@raycast/utils` (^2.3.3), `@raycast/eslint-config` (^2.2.0), Vitest, macOS `launchd` / `afplay` / `osascript`.
 
-**Spec:** `/Users/yiwen/work/raycast-alarm/docs/PRD.md` (v1.1)
+**Spec:** `docs/PRD.md` (v1.1)
 
 ## Global Constraints
 

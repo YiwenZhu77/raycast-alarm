@@ -1,50 +1,109 @@
-# Alarm for Raycast
+<p align="center">
+  <img src="assets/extension-icon.png" alt="Alarm for Raycast" width="112" height="112" />
+</p>
 
-Set alarms in English or Chinese on macOS. After setup, a single user LaunchAgent starts a standalone Node runner near the next alarm. Raycast does not need to stay open for an already scheduled alarm.
+<h1 align="center">Alarm for Raycast</h1>
 
-## Local install
+<p align="center">
+  <strong>The missing native macOS Alarm extension for Raycast.</strong><br/>
+  Horo-style one-line keyboard speed · Due-style bilingual NLP &amp; persistent Auto-Snooze · Native SwiftUI floating glass HUD · Zero-idle <code>launchd</code> backend.
+</p>
 
-Install Raycast, the Xcode Command Line Tools (Swift), and Node.js 22 or newer on macOS, then run these commands from the project root.
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#bilingual-keyboard-syntax">Syntax</a> ·
+  <a href="#why-alarm-for-raycast">Features</a> ·
+  <a href="#中文简介">中文说明</a>
+</p>
 
-```sh
+<p align="center">
+  <img src="docs/hud-preview.png" alt="Floating SwiftUI Glass Alarm HUD" width="360" />
+</p>
+
+---
+
+## Why Alarm for Raycast?
+
+Raycast's popular `Timers` extension has countdown timers and stopwatches, while macOS Clock lacks fast keyboard entry and persistent reminders. **Alarm for Raycast** bridges that gap:
+
+- **One-line keyboard entry (EN + 中文)**: Type `@14:30 design review #work`, `tomorrow 8am standup`, `1.5h tea`, or `明早7点半 起床 #日常` in **Quick Alarm** or right inside **Manage Alarms**.
+- **Unmissable native floating HUD**: A custom non-activating SwiftUI frosted-glass HUD floats cleanly above all Spaces and full-screen apps—it **never steals keyboard focus while you're typing** and **never vanishes on accidental outside clicks**, yet responds on the first click to **Snooze**, **+2× Snooze**, or **Dismiss**.
+- **Loud, real Apple Clock ringtones**: Defaults to macOS's built-in **Radar** ringtone at 100% target volume with a rising loop (`75% → 90% → 100%`), plus 11 other native macOS ringtones (`Radial`, `Alarm`, `Beacon`, `Reflection`, `Daybreak`, `Signal`, `Chimes`, `Bell Tower`, `Apex`, `Circuit`, `Uplift`) and classic system sound fallbacks.
+- **Due-inspired Auto-Snooze**: Ignore or miss an alert and it automatically re-rings on your configured cadence without ever disabling recurring alarms.
+- **Zero-idle `launchd` reliability**: A single user `LaunchAgent` wakes a standalone zero-dependency Node runner right on time—no always-on background daemon, and scheduled alarms still fire even when Raycast is closed.
+- **Smart Menu Bar**: Shows `14:30` when >60 min away, rounded-up minutes (`42m`) within an hour, `<1m` in the final minute, and a red ringing indicator with quick actions.
+
+---
+
+## Bilingual Keyboard Syntax
+
+Use **Quick Alarm** for zero-UI creation, or type directly into **Manage Alarms** for live inline preview (`@` prioritizes Create; otherwise matching alarms stay first and `⌘↵` creates directly).
+
+| Input                                            | Parsed Result                    |
+| ------------------------------------------------ | -------------------------------- |
+| `@14:30 design review #work`                     | Next `14:30`, tagged `#work`     |
+| `30m`, `1.5h`, `1h15m tea`, `in 45 seconds`      | Relative countdown               |
+| `tomorrow 8am standup`, `friday 5pm demo`        | Explicit future day + time       |
+| `every tue/thu 8am`, `weekdays 7:30`             | Recurring schedule               |
+| `明早7点半 起床 #日常`                           | Tomorrow `07:30`, tagged `#日常` |
+| `半小时后 看实验`, `1小时20分钟后 汇报`          | Chinese relative countdown       |
+| `每天 8点 30分 吃药`, `每周一、三、五 9:00 站会` | Chinese recurring alarms         |
+
+> Bare times use a 24-hour clock (`8:30` = 08:30, `20:30` = 20:30). Past times roll over to tomorrow unless you explicitly say `today` / `今天`.
+
+### Keyboard Shortcuts (`Manage Alarms`)
+
+| Action                                                       | Shortcut           |
+| ------------------------------------------------------------ | ------------------ |
+| Primary action (Dismiss ringing / Edit active / Turn On off) | `↵`                |
+| New / Edit / Duplicate alarm                                 | `⌘N` / `⌘E` / `⌘D` |
+| Toggle On/Off / Snooze submenu                               | `⌘T` / `⌘S`        |
+| Skip next recurring occurrence                               | `⇧⌘K`              |
+| Preview sound (in Alarm Form)                                | `⇧⌘P`              |
+| Delete alarm (with confirmation)                             | `⌃X`               |
+
+---
+
+## Install
+
+Requires **macOS**, **Raycast**, **Node.js 22+**, and **Xcode Command Line Tools** (`swiftc`).
+
+```bash
+git clone https://github.com/YiwenZhu77/raycast-alarm.git
+cd raycast-alarm
 npm ci
 npm run dev
 ```
 
-Wait for the successful build and search Raycast for **Manage Alarms**. You can also run Raycast's **Import Extension** and select this directory after installing dependencies. Enable **Alarm Menu Bar** in Extensions if desired. Stop the development watcher with Ctrl+C. Run `npm run dev` again after changing runner code to regenerate its bundled asset.
+Once `built extension successfully` appears, press `Ctrl+C` and search Raycast for **Manage Alarms**, **Quick Alarm**, or **Alarm Menu Bar** (or use Raycast's **Import Extension** on this folder).
 
-## Keyboard workflow
+---
 
-**Quick Alarm** accepts a single argument. In **Manage Alarms**, type the same input to preview a new alarm. Existing matches come first. Use **⌘↵** to create directly or prefix the time with **@** to put Create first.
+## Architecture & Maintenance
 
-| Input                                             | Result                      |
-| ------------------------------------------------- | --------------------------- |
-| `@14:30 design review #work`                      | Next 14:30, tagged work     |
-| `1h15m tea`, `in 45 seconds`, `半小时后 看实验`   | Countdown                   |
-| `明早7点半 起床 #日常`, `tomorrow at 8am standup` | Tomorrow morning            |
-| `每周一三五 9:00`, `every tue/thu 8am`            | Selected weekdays           |
-| `weekdays 7:30`, `周末 9:30`                      | Weekday or weekend schedule |
+- **State**: Atomic cross-process locked JSON at `~/.config/raycast-alarm/alarms.json` (overridable via `RAYCAST_ALARM_DATA_DIR`).
+- **Scheduler**: Single user LaunchAgent `~/Library/LaunchAgents/com.raycast-alarm.scheduler.plist` (automatically removed when no alarms are active).
+- **Self-healing**: Built-in **Scheduler Health**, **Repair Scheduler**, and **Remove Scheduler** actions inside **Manage Alarms**.
+- **Testing**: `npm test` runs 171 Vitest unit & isolated integration tests without touching your real `~/Library/LaunchAgents`.
 
-Bare times use a 24-hour clock. A past time rolls to tomorrow unless you explicitly say today. Search by title, time or tag. Use the dropdown for active, off and tag filters.
+```bash
+npm test          # 171 Vitest unit & integration tests
+npm run typecheck # TypeScript check
+npx eslint .      # Raycast ESLint rules
+npm run build     # Production Raycast build
+```
 
-| Manage Alarms                                   | Shortcut     |
-| ----------------------------------------------- | ------------ |
-| Dismiss ringing / edit active / enable inactive | ↵            |
-| New / edit / duplicate                          | ⌘N / ⌘E / ⌘D |
-| Toggle / snooze                                 | ⌘T / ⌘S      |
-| Skip next recurring occurrence                  | ⇧⌘K          |
-| Delete with confirmation                        | ⌃X           |
+---
 
-Raycast reserves ⌘K for Actions and ⌘, for app preferences. Use ⇧⌘, for extension preferences in the menu. The menu also offers ⌘D to dismiss, ⌘S to snooze, ⌘N to create, ⌘O to manage and four countdown presets.
+## 中文简介
 
-## Ringing and recovery
+**Alarm for Raycast** 填补了 Raycast `Timers` 扩展长期缺少真闹钟的空白：
 
-Return in the native alert snoozes for the configured interval. Space snoozes for twice that interval. Escape dismisses. Radar is the default at 100% target volume. Sound previews last up to four seconds. If a ringtone is unavailable, playback falls back to a matching system sound or Hero. Simultaneous alarms share one alert and a rising sound loop. Respond to individual alarms in Raycast or use the dialog for all remaining alarms. Ignored alerts retry according to Auto-Snooze preferences. Missed recurring alarms keep their regular schedule. Completed one-offs disappear from Off after 24 hours.
+- **极速双语速输**：在 `Quick Alarm` 或 `Manage Alarms` 搜索框直接输入 `明早7点半 起床 #日常`、`30分钟后 看实验`、`每周一、三、五 9:00`、`@14:30 开会 #工作` 即可一行建好闹钟。
+- **防误触原生悬浮玻璃弹窗**：SwiftUI 原生磨砂玻璃 HUD，置顶显示且**不抢输入法焦点**——打字按空格/回车、鼠标点击桌面其他窗口都不会让闹钟消失，只有明确点击 **Snooze / +10 min / Dismiss** 才响应。
+- **响亮清晰的苹果原生铃声 + Auto-Snooze**：默认使用苹果时钟经典 `Radar` 铃声（100% 音量渐强），支持 12 款原生铃声；未响应自动进入 Due 式 Auto-Snooze，且周期闹钟漏响绝不会被误禁用。
+- **零常驻 `launchd` 调度**：无活跃闹钟零后台进程，Raycast 关闭也能准点响铃。
 
-The Mac must be awake and signed in to ring on time. Sleep can delay delivery, and full-screen apps, Focus, a locked screen, muted output and notification permissions can limit alerts. Alarms more than 12 hours late are marked missed. The menu refreshes about once a minute and can lag behind the runner.
+## License
 
-## Maintenance
-
-Use **Check Scheduler** or **Repair Scheduler** in Manage Alarms, especially after moving Node. Before removing the extension, turn off all alarms and run **Remove Scheduler**. This removes the user job and runner while retaining data in `~/.config/raycast-alarm/`. The only job is `~/Library/LaunchAgents/com.raycast-alarm.scheduler.plist`.
-
-`npm test` builds the standalone ESM asset and runs Vitest with temporary directories and simulated system processes. `npm run typecheck`, `npm run lint` and `npm run build` check TypeScript, Raycast metadata/style and the distribution build. Full Raycast lint requires a registered Raycast author. The local manifest uses the project owner's GitHub handle until a Raycast username is confirmed.
+[MIT](LICENSE)
