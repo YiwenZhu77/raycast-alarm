@@ -31,18 +31,21 @@ private struct Glass: NSViewRepresentable {
     func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }
 
+private final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 private struct Pill: ButtonStyle {
     let primary: Bool
     @ViewState private var hovering = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: primary ? 14 : 13, weight: primary ? .bold : .semibold))
+            .font(.system(size: primary ? 14.5 : 13.5, weight: primary ? .bold : .semibold))
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .frame(height: primary ? 44 : 38)
-            .background(primary ? coral : Color.white.opacity(0.10), in: Capsule())
-            .background(.white.opacity(hovering ? 0.08 : 0), in: Capsule())
-            .overlay(Capsule().fill(.white.opacity(primary && hovering ? 0.12 : 0)))
+            .background(primary ? coral : Color.white.opacity(0.11), in: Capsule())
+            .overlay(Capsule().fill(.white.opacity(hovering ? (primary ? 0.14 : 0.08) : 0)))
             .contentShape(Capsule())
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .onHover { hovering = $0 }
@@ -60,16 +63,9 @@ private struct Card: View {
     @ViewState private var visible = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private func control(_ title: String, _ key: String, _ response: Response, primary: Bool = false) -> some View {
+    private func control(_ title: String, _ response: Response, primary: Bool = false) -> some View {
         Button { finish(response) } label: {
-            HStack(spacing: 8) {
-                Text(verbatim: title)
-                Text(verbatim: key)
-                    .font(.system(size: key == "⏎" ? 14 : 10, weight: .medium))
-                    .padding(.horizontal, 5).frame(height: 18)
-                    .background(.white.opacity(primary ? 0.20 : 0.10), in: RoundedRectangle(cornerRadius: 5))
-                    .accessibilityHidden(true)
-            }
+            Text(verbatim: title)
         }.buttonStyle(Pill(primary: primary))
     }
 
@@ -111,16 +107,18 @@ private struct Card: View {
                 }
             }
             VStack(spacing: 9) {
-                control("Snooze \(payload.snoozeMinutes) min", "⏎",
+                control("Snooze \(payload.snoozeMinutes) min",
                         Response(action: "snooze", minutes: payload.snoozeMinutes), primary: true)
                 HStack(spacing: 9) {
-                    control("+\(payload.secondSnoozeMinutes) min", "Space",
+                    control("+\(payload.secondSnoozeMinutes) min",
                             Response(action: "snooze", minutes: payload.secondSnoozeMinutes))
-                    control("Dismiss", "Esc", Response(action: "dismiss"))
+                    control("Dismiss", Response(action: "dismiss"))
                 }
             }
         }
-        .padding(22).frame(width: 360, alignment: .leading)
+        .padding(22)
+        .padding(.bottom, 6)
+        .frame(width: 360, alignment: .leading)
         .background {
             ZStack {
                 if preview { Color.black } else { Glass() }
@@ -137,15 +135,15 @@ private struct Card: View {
                     .scaleEffect(x: elapsed ? 0 : 1, y: 1, anchor: .leading)
             }
             .padding(.horizontal, 22)
-            .padding(.bottom, 8)
+            .padding(.bottom, 9)
         }
         .clipShape(shape)
         .overlay(shape.strokeBorder(.white.opacity(0.14), lineWidth: 1))
-        .scaleEffect(preview || visible || reduceMotion ? 1 : 0.94)
+        .scaleEffect(preview || visible || reduceMotion ? 1 : 0.95)
         .opacity(preview || visible ? 1 : 0)
         .onAppear {
             guard !preview else { return }
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { visible = true }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) { visible = true }
             if !reduceMotion {
                 withAnimation(.easeInOut(duration: 1.15).repeatForever()) { pulse = true }
             }
@@ -155,16 +153,10 @@ private struct Card: View {
 }
 
 private final class AlarmPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
-    var shortcut: ((UInt16) -> Void)?
-    override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, [36, 76, 49, 53].contains(event.keyCode),
-           event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
-            if !event.isARepeat { shortcut?(event.keyCode) }
-            return
-        }
-        super.sendEvent(event)
-    }
+    // Non-activating floating HUD: never steals keyboard focus from the user's typing
+    // and never dismisses on outside clicks or Space/Return/Esc keystrokes.
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
 }
 
 @main
@@ -191,34 +183,48 @@ private enum AlarmAlert {
             return
         }
 
-        let panel = AlarmPanel(contentRect: .zero, styleMask: [.borderless],
-                               backing: .buffered, defer: false)
-        panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        let panel = AlarmPanel(
+            contentRect: .zero,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isFloatingPanel = true
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = true
         panel.appearance = NSAppearance(named: .darkAqua)
+
+        var finished = false
         func finish(_ response: Response) {
+            guard !finished else { return }
+            finished = true
             panel.orderOut(nil)
             if let data = try? JSONEncoder().encode(response) {
                 FileHandle.standardOutput.write(data + Data([10]))
             }
             exit(0)
         }
-        panel.shortcut = { key in
-            if key == 53 { finish(Response(action: "dismiss")) }
-            else { finish(Response(action: "snooze", minutes: key == 49 ? p.secondSnoozeMinutes : p.snoozeMinutes)) }
-        }
-        let host = NSHostingView(rootView: Card(payload: p, icon: icon, preview: false, finish: finish))
+
+        let host = FirstClickHostingView(rootView: Card(payload: p, icon: icon, preview: false, finish: finish))
         let size = host.fittingSize
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
         let area = screen.visibleFrame
-        panel.setFrame(NSRect(x: area.midX - size.width/2,
-                             y: max(area.minY, area.maxY - area.height * 0.22 - size.height),
-                             width: size.width, height: size.height), display: false)
+        panel.setFrame(
+            NSRect(
+                x: area.midX - size.width/2,
+                y: max(area.minY, area.maxY - area.height * 0.16 - size.height),
+                width: size.width,
+                height: size.height
+            ),
+            display: false
+        )
         panel.contentView = host
+
         let signals = [SIGINT, SIGTERM].map { sig in
             signal(sig, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
@@ -227,10 +233,10 @@ private enum AlarmAlert {
             return source
         }
         app.finishLaunching()
-        app.activate(ignoringOtherApps: true)
         panel.orderFrontRegardless()
-        panel.makeKeyAndOrderFront(nil)
-        DispatchQueue.main.asyncAfter(deadline: .now() + p.timeoutSeconds) { finish(Response(action: "timeout")) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + p.timeoutSeconds) {
+            finish(Response(action: "timeout"))
+        }
         withExtendedLifetime(signals) { app.run() }
     }
 }
