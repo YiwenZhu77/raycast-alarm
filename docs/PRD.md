@@ -266,7 +266,7 @@ export interface Alarm {
   - 解析为 `invalid_time` / `past_explicit_time` / `missing_time` / `ambiguous`：在无匹配时展示一条柔和提示行（如 `Invalid time — try 7:30am or 30m`），普通文本过滤不报错。
 - **快捷键规范 (`Keyboard.Shortcut.Common.*`)**：
   - `Enter`（上下文主动作）：Ringing → `Dismiss`；Scheduled → `Edit Alarm`；Off → `Turn On`
-  - `⌘N` New Alarm Form、`⌘E` Edit、`⌘D` Duplicate、`⌘T` Toggle On/Off、`⌘S` Snooze 子菜单、`⌘K` Skip Next（周期闹钟）、`⌃X` Delete（`Action.Style.Destructive` + `confirmAlert`）
+  - `⌘N` New Alarm Form、`⌘E` Edit、`⌘D` Duplicate、`⌘T` Toggle On/Off、`⌘S` Snooze 子菜单、`⇧⌘K` Skip Next（周期闹钟，避开 Raycast 保留的 `⌘K`）、`⌃X` Delete（`Action.Style.Destructive` + `confirmAlert`）
 - **空状态**：单个 `List.EmptyView`，图标使用扩展图标，标题 `No alarms yet`，描述 `Type above — "7:30am standup", "30m tea", "明早7点 #日常"`，Action 提供 `New Alarm… ⌘N`。
 
 ### 6.3 表单 (`AlarmForm`) 细节
@@ -285,7 +285,7 @@ export interface Alarm {
   - `Missed`（仅存在时：条目 + Clear All）
   - `Next`（最多 5 条，每条子菜单：Skip Next / Turn Off / Edit…）
   - `Quick Alarm ›`（子菜单：5 min / 15 min / 30 min / 1 hour）
-  - `New Alarm… ⌘N` / `Open Manage Alarms ⌘O` / `Preferences… ⌘,`
+  - `New Alarm… ⌘N` / `Open Manage Alarms ⌘O` / `Preferences… ⇧⌘,`（避开 Raycast 保留的 `⌘,`）
 
 ### 6.5 文案规范 (统一清爽英文 UI，支持中英文内容展示)
 

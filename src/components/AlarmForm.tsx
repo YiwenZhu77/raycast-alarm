@@ -126,8 +126,7 @@ export function AlarmForm({ alarm, query, onSaved }: Props) {
           <Action
             title="Preview Sound"
             icon={Icon.SpeakerOn}
-            // eslint-disable-next-line @raycast/no-reserved-shortcut -- This form has no search-bar dropdown.
-            shortcut={{ modifiers: ["cmd"], key: "p" }}
+            shortcut={{ modifiers: ["cmd", "shift"], key: "p" }}
             onAction={() =>
               previewSound(sound || settings.defaultSound, settings.soundVolume)
             }
