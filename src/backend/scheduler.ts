@@ -59,16 +59,45 @@ export function ensureRunnerDeployed(script: string, assetsPath?: string) {
   return runnerPath();
 }
 const companions = ["alarm-alert", "extension-icon.png"];
+function compileHudInBackground(swiftSource: string, binDir: string) {
+  const swiftTarget = join(binDir, "AlarmAlert.swift");
+  const binTarget = join(binDir, "alarm-alert");
+  const bytes = readFileSync(swiftSource);
+  const unchanged =
+    existsSync(swiftTarget) &&
+    readFileSync(swiftTarget).equals(bytes) &&
+    executable(binTarget);
+  if (unchanged) return;
+  atomicWrite(swiftTarget, bytes, 0o600);
+  if (!executable("/usr/bin/swiftc")) return;
+  const tmpBin = join(binDir, `alarm-alert.${process.pid}.tmp`);
+  const child = spawn(
+    "/bin/sh",
+    [
+      "-c",
+      '/usr/bin/swiftc -O -parse-as-library -framework AppKit -framework SwiftUI "$1" -o "$2" && /bin/chmod 755 "$2" && /bin/mv -f "$2" "$3" || /bin/rm -f "$2"',
+      "_",
+      swiftTarget,
+      tmpBin,
+      binTarget,
+    ],
+    { detached: true, stdio: "ignore" },
+  );
+  child.unref();
+}
 function deployIfChanged(
   script: string,
   assetsPath = join(process.cwd(), "assets"),
 ) {
   const file = runnerPath();
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const binDir = dirname(file);
+  mkdirSync(binDir, { recursive: true, mode: 0o700 });
+  let deployedHudBinary = false;
   for (const name of companions) {
-    const target = join(dirname(file), name);
+    const target = join(binDir, name);
     const source = join(assetsPath, name);
     if (!existsSync(source)) continue;
+    if (name === "alarm-alert") deployedHudBinary = true;
     const bytes = readFileSync(source);
     if (
       !existsSync(target) ||
@@ -76,6 +105,10 @@ function deployIfChanged(
       (name === "alarm-alert" && !executable(target))
     )
       atomicWrite(target, bytes, name === "alarm-alert" ? 0o755 : 0o600);
+  }
+  if (!deployedHudBinary) {
+    const swiftSource = join(assetsPath, "AlarmAlert.swift");
+    if (existsSync(swiftSource)) compileHudInBackground(swiftSource, binDir);
   }
   if (existsSync(file) && readFileSync(file, "utf8") === script) return false;
   atomicWrite(file, script);
@@ -310,7 +343,7 @@ export function uninstallScheduler() {
   if (readStore().alarms.some((a) => a.enabled))
     throw Error("Turn off active alarms first");
   syncSchedule({ caller: "raycast" });
-  for (const name of companions)
+  for (const name of [...companions, "AlarmAlert.swift"])
     rmSync(join(dirname(runnerPath()), name), { force: true });
   rmSync(runnerPath(), { force: true });
 }

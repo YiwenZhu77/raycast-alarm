@@ -11,6 +11,15 @@
   "categories": [
     "Productivity"
   ],
+  "keywords": [
+    "alarm",
+    "clock",
+    "reminder",
+    "snooze",
+    "timer",
+    "schedule",
+    "chinese"
+  ],
   "commands": [
     {
       "name": "manage-alarms",
@@ -301,14 +310,14 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "ray lint",
+    "fix-lint": "ray lint --fix",
     "build": "ray build -e dist",
     "dev": "ray develop",
     "runner": "npm run native && esbuild src/backend/runner.ts --bundle --platform=node --format=esm --target=node22 --footer:js=\"await main();\" --outfile=assets/alarm-runner.mjs",
     "pretest": "npm run runner",
     "predev": "npm run runner",
     "prebuild": "npm run runner",
-    "prepare": "npm run runner",
-    "native": "swiftc -O -parse-as-library -framework AppKit -framework SwiftUI native/AlarmAlert.swift -o assets/alarm-alert"
+    "native": "cp native/AlarmAlert.swift assets/AlarmAlert.swift && swiftc -O -parse-as-library -framework AppKit -framework SwiftUI native/AlarmAlert.swift -o assets/alarm-alert"
   },
   "dependencies": {
     "@raycast/api": "^2.18.0",
@@ -326,5 +335,5 @@
     "vitest": "^5.1.2"
   },
   "type": "module",
-  "author": "yiwenzhu77"
+  "author": "TheoLin"
 }
