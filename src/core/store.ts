@@ -43,9 +43,14 @@ export function atomicWrite(path: string, text: string) {
 }
 const write = (file: string, data: unknown) =>
   atomicWrite(join(getDataDir(), file), JSON.stringify(data));
-export function withLock<T>(fn: () => T, name = "store.lock"): T {
+export function withLock<T>(
+  fn: () => T,
+  name = "store.lock",
+  timeoutMs = name === "schedule.lock" ? 15000 : 2000,
+  staleMs = name === "schedule.lock" ? 30000 : 10000,
+): T {
   const dir = join(getDataDir(), name),
-    deadline = Date.now() + 2000;
+    deadline = Date.now() + timeoutMs;
   for (;;) {
     try {
       mkdirSync(dir);
@@ -54,7 +59,7 @@ export function withLock<T>(fn: () => T, name = "store.lock"): T {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
       try {
         const age = Date.now() - statSync(dir).mtimeMs;
-        if (age > 10000) {
+        if (age > staleMs) {
           const owner = read<{ pid: number } | null>(
             join(name, "owner.json"),
             null,
@@ -66,7 +71,7 @@ export function withLock<T>(fn: () => T, name = "store.lock"): T {
             } catch (e) {
               alive = (e as NodeJS.ErrnoException).code !== "ESRCH";
             }
-          if (!alive && Date.now() - statSync(dir).mtimeMs > 10000) {
+          if (!alive && Date.now() - statSync(dir).mtimeMs > staleMs) {
             const stale = dir + "." + randomUUID();
             renameSync(dir, stale);
             rmSync(stale, { recursive: true });

@@ -2,13 +2,17 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { SYSTEM_SOUNDS, type Alarm, type AlarmSettings } from "../core/types";
-import { alarmTime, formatAlertPayload } from "../core/formatters";
+import {
+  alarmTime,
+  formatAlertPayload,
+  formatSnoozeProgress,
+  formatTime24,
+} from "../core/formatters";
 import {
   clearRunnerLock,
   clearStopSignal,
   readRunnerLock,
   readSettings,
-  readStopSignal,
   readStore,
   updateStore,
   withLock,
@@ -73,9 +77,30 @@ async function terminate(child?: ChildProcess) {
   await done;
   clearTimeout(timer);
 }
+// Signals are only wakeups. The store is authoritative even after stale signals.
+export function sessionAction(session: string) {
+  const rows = readStore().alarms;
+  if (
+    !rows.some((a) => a.ringingSessionId === session && a.status === "ringing")
+  )
+    return "stop";
+  if (findDueAlarms(rows, new Date()).length) return "refresh";
+}
+export function dialogResult(
+  code: number | null,
+  output: string,
+  s: AlarmSettings,
+) {
+  if (code !== 0) return undefined;
+  const text = output.trim();
+  if (text === "Dismiss") return 0;
+  if (text === "timeout") return null;
+  for (const m of [s.defaultSnoozeMinutes, 2 * s.defaultSnoozeMinutes])
+    if (text === "Snooze " + m + " min") return m;
+}
 async function ring(rows: Alarm[], s: AlarmSettings) {
   const a = rows[0],
-    session = a.ringingSessionId;
+    session = a.ringingSessionId!;
   const sound = a.sound ?? s.defaultSound;
   let stopping = false,
     player: ChildProcess | undefined;
@@ -100,38 +125,31 @@ async function ring(rows: Alarm[], s: AlarmSettings) {
   const { title, body } = formatAlertPayload(rows, s);
   const dialog = spawn("/usr/bin/osascript", ["-e", alertScript(s)], {
     env: { ...process.env, ALARM_TITLE: title, ALARM_BODY: body },
-    stdio: ["ignore", "pipe", "ignore"],
+    stdio: ["ignore", "pipe", "pipe"],
   });
-  let output = "";
+  let output = "",
+    errors = "";
+  dialog.stderr.on("data", (chunk) => (errors += chunk));
   dialog.stdout.on("data", (chunk) => (output += chunk));
   const playing = audio();
-  let stop!: () => void;
-  const stopped = new Promise<null>((resolve) => {
+  let stop!: () => void, refresh!: () => void;
+  const stopped = new Promise<null | "refresh">((resolve) => {
     stop = () => resolve(null);
+    refresh = () => {
+      const action = sessionAction(session);
+      if (action === "stop") stop();
+      if (action === "refresh") resolve("refresh");
+    };
   });
-  const refresh = () => {
-    const signal = readStopSignal();
-    if (signal && signal.sessionId !== session) return;
-    if (
-      !readStore().alarms.some(
-        (x) => x.ringingSessionId === session && x.status === "ringing",
-      )
-    )
-      stop();
-  };
   const poll = setInterval(refresh, 500);
   process.on("SIGUSR1", refresh);
   process.on("SIGTERM", stop);
   const timer = setTimeout(stop, (s.ringDurationSeconds + 5) * 1000);
   try {
     const answer = finished(dialog).then(async () => {
-      const text = output.trim();
-      if (text === "Dismiss") return 0;
-      if (text === "Snooze " + s.defaultSnoozeMinutes + " min")
-        return s.defaultSnoozeMinutes;
-      if (text === "Snooze " + 2 * s.defaultSnoozeMinutes + " min")
-        return 2 * s.defaultSnoozeMinutes;
-      if (text === "timeout") return null;
+      const result = dialogResult(dialog.exitCode, output, s);
+      if (result !== undefined) return result;
+      if (errors) console.error("Alarm dialog failed", errors.trim());
       // A failed dialog must not silence the alarm prematurely.
       return stopped;
     });
@@ -145,14 +163,17 @@ async function ring(rows: Alarm[], s: AlarmSettings) {
     process.off("SIGTERM", stop);
   }
 }
-export function notify(text: string) {
+export function notify(text: string, title = "Alarm") {
   const child = spawn(
     "/usr/bin/osascript",
     [
       "-e",
-      'display notification (system attribute "ALARM_TEXT") with title "Alarm"',
+      'display notification (system attribute "ALARM_TEXT") with title (system attribute "ALARM_TITLE")',
     ],
-    { env: { ...process.env, ALARM_TEXT: text }, stdio: "ignore" },
+    {
+      env: { ...process.env, ALARM_TEXT: text, ALARM_TITLE: title },
+      stdio: "ignore",
+    },
   );
   child.on("error", () => undefined);
   child.unref();
@@ -167,22 +188,19 @@ export function notifyChanges(
     const old = before.find((x) => x.id === a.id);
     if (!old || old.triggerToken === a.triggerToken) continue;
     if (a.lastMissedAt && a.lastMissedAt !== old.lastMissedAt)
-      send("Missed: " + formatTime(a));
+      send("Missed: " + formatTime24(a), a.title.trim() || "Alarm");
     else if (a.status === "auto_snoozing")
       send(
-        (a.title || "Alarm") +
-          " — ringing again at " +
+        "Ringing again at " +
           alarmTime(a) +
-          " (" +
-          a.autoSnoozeCount +
-          "/" +
-          (a.autoSnoozeMaxCount ?? s.autoSnoozeMaxCount) +
-          ")",
+          " · " +
+          formatSnoozeProgress(
+            a.autoSnoozeCount,
+            a.autoSnoozeMaxCount ?? s.autoSnoozeMaxCount,
+          ).replace("/", " of "),
+        a.title.trim() || "Alarm",
       );
   }
-}
-function formatTime(a: Alarm) {
-  return alarmTime({ ...a, nextTriggerAt: null }) + " " + a.title;
 }
 export function recover(s = readSettings(), send = notify) {
   let before: Alarm[] = [];
@@ -199,31 +217,55 @@ export function recover(s = readSettings(), send = notify) {
   notifyChanges(before, data.alarms, s, send);
   return data.alarms;
 }
-export async function runSession(play = ring, send = notify) {
+type Play = (
+  rows: Alarm[],
+  settings: AlarmSettings,
+) => Promise<number | null | "refresh">;
+export async function runSession(play: Play = ring, send = notify) {
+  for (;;) {
+    if (!(await playBatch(play, send))) return;
+  }
+}
+async function playBatch(play: Play, send: typeof notify) {
   const s = readSettings(),
     session = randomUUID();
-  const claimed = withLock(() => {
-    const lock = readRunnerLock();
-    if (lock && isRunner(lock)) return [];
-    const now = new Date();
-    let due: Alarm[] = [];
-    updateStore((rows) => {
-      due = findDueAlarms(rows, now).map((a) => startRinging(a, session, now));
-      if (!due.length) return rows;
-      clearStopSignal();
-      writeRunnerLock({
-        pid: process.pid,
-        startedAt: now.toISOString(),
-        sessionId: session,
-        alarmIds: due.map((a) => a.id),
+  function claim() {
+    return withLock(() => {
+      const lock = readRunnerLock();
+      if (lock && lock.sessionId !== session && isRunner(lock)) return [];
+      const now = new Date();
+      let due: Alarm[] = [];
+      updateStore((rows) => {
+        due = [
+          ...rows.filter(
+            (a) => a.ringingSessionId === session && a.status === "ringing",
+          ),
+          ...findDueAlarms(rows, now).map((a) => startRinging(a, session, now)),
+        ];
+        if (!due.length) return rows;
+        clearStopSignal();
+        writeRunnerLock({
+          pid: process.pid,
+          startedAt: now.toISOString(),
+          sessionId: session,
+          alarmIds: due.map((a) => a.id),
+        });
+        return rows.map((a) => due.find((x) => x.id === a.id) ?? a);
       });
-      return rows.map((a) => due.find((x) => x.id === a.id) ?? a);
-    });
-    return due;
-  }, "schedule.lock");
-  if (!claimed.length) return;
+      return due;
+    }, "schedule.lock");
+  }
   try {
-    const result = await play(claimed, s);
+    let claimed = claim();
+    if (!claimed.length) return false;
+    let result = await play(claimed, s);
+    while (result === "refresh") {
+      claimed = claim();
+      if (!claimed.length) return true;
+      result = await play(claimed, s);
+    }
+    const answer = result;
+
     const now = new Date();
     const data = updateStore((rows) =>
       rows.map((a) => {
@@ -234,14 +276,15 @@ export async function runSession(play = ring, send = notify) {
           )
         )
           return a;
-        return result === null
+        return answer === null
           ? autoSnoozeOrMissAlarm(a, s, now)
-          : result === 0
+          : answer === 0
             ? dismissAlarm(a, now)
-            : snoozeAlarm(a, result, now);
+            : snoozeAlarm(a, answer, now);
       }),
     );
     notifyChanges(claimed, data.alarms, s, send);
+    return true;
   } finally {
     withLock(() => {
       if (readRunnerLock()?.sessionId === session) {
@@ -259,7 +302,7 @@ export async function main() {
   if (process.argv[2] === "--reload") {
     const parent = Number(process.argv[3]);
     while (process.ppid === parent) await sleep(100);
-    syncSchedule({ caller: "raycast", node: process.execPath });
+    syncSchedule({ caller: "reload" });
     return;
   }
   process.on("SIGUSR1", () => undefined);

@@ -47,7 +47,7 @@
     {
       "name": "defaultSound",
       "title": "Default Sound",
-      "description": "Default Sound for alarms",
+      "description": "System sound played when an alarm rings.",
       "required": false,
       "default": "Glass",
       "type": "dropdown",
@@ -113,51 +113,51 @@
     {
       "name": "soundVolume",
       "title": "Sound Volume",
-      "description": "Sound Volume for alarms",
+      "description": "Ringing starts at half this volume and ramps up each loop.",
       "required": false,
       "default": "0.8",
       "type": "dropdown",
       "data": [
         {
-          "title": "0.4",
+          "title": "40%",
           "value": "0.4"
         },
         {
-          "title": "0.6",
+          "title": "60%",
           "value": "0.6"
         },
         {
-          "title": "0.8",
+          "title": "80%",
           "value": "0.8"
         },
         {
-          "title": "1.0",
+          "title": "100%",
           "value": "1.0"
         }
       ]
     },
     {
       "name": "ringDurationSeconds",
-      "title": "Ring Duration (Seconds)",
-      "description": "Ring Duration (Seconds) for alarms",
+      "title": "Ring Duration",
+      "description": "How long each ring and alert stay up before auto-snooze.",
       "required": false,
       "default": "45",
       "type": "dropdown",
       "data": [
         {
-          "title": "30",
+          "title": "30 seconds",
           "value": "30"
         },
         {
-          "title": "45",
+          "title": "45 seconds",
           "value": "45"
         },
         {
-          "title": "60",
+          "title": "60 seconds",
           "value": "60"
         },
         {
-          "title": "90",
+          "title": "90 seconds",
           "value": "90"
         }
       ]
@@ -165,7 +165,7 @@
     {
       "name": "autoSnoozeEnabled",
       "title": "Auto-Snooze",
-      "description": "Auto-Snooze for alarms",
+      "description": "Automatically re-ring if you miss or ignore the alert.",
       "required": false,
       "default": true,
       "type": "checkbox",
@@ -173,30 +173,30 @@
     },
     {
       "name": "autoSnoozeIntervalMinutes",
-      "title": "Auto-Snooze Interval (Minutes)",
-      "description": "Auto-Snooze Interval (Minutes) for alarms",
+      "title": "Auto-Snooze Every",
+      "description": "Wait time before ringing again after a missed alert.",
       "required": false,
       "default": "5",
       "type": "dropdown",
       "data": [
         {
-          "title": "1",
+          "title": "1 minute",
           "value": "1"
         },
         {
-          "title": "3",
+          "title": "3 minutes",
           "value": "3"
         },
         {
-          "title": "5",
+          "title": "5 minutes",
           "value": "5"
         },
         {
-          "title": "10",
+          "title": "10 minutes",
           "value": "10"
         },
         {
-          "title": "15",
+          "title": "15 minutes",
           "value": "15"
         }
       ]
@@ -204,47 +204,47 @@
     {
       "name": "autoSnoozeMaxCount",
       "title": "Auto-Snooze Limit",
-      "description": "Auto-Snooze Limit for alarms",
+      "description": "Maximum automatic re-rings before marking an alarm missed.",
       "required": false,
       "default": "5",
       "type": "dropdown",
       "data": [
         {
-          "title": "3",
+          "title": "3 times",
           "value": "3"
         },
         {
-          "title": "5",
+          "title": "5 times",
           "value": "5"
         },
         {
-          "title": "10",
+          "title": "10 times",
           "value": "10"
         },
         {
-          "title": "unlimited",
+          "title": "Unlimited",
           "value": "unlimited"
         }
       ]
     },
     {
       "name": "defaultSnoozeMinutes",
-      "title": "Snooze (Minutes)",
-      "description": "Snooze (Minutes) for alarms",
+      "title": "Snooze Length",
+      "description": "Return in the alert snoozes for this long; the second button doubles it.",
       "required": false,
       "default": "5",
       "type": "dropdown",
       "data": [
         {
-          "title": "5",
+          "title": "5 minutes",
           "value": "5"
         },
         {
-          "title": "10",
+          "title": "10 minutes",
           "value": "10"
         },
         {
-          "title": "15",
+          "title": "15 minutes",
           "value": "15"
         }
       ]
@@ -252,29 +252,29 @@
     {
       "name": "menuBarDisplayMode",
       "title": "Menu Bar Display",
-      "description": "Menu Bar Display for alarms",
+      "description": "Smart shows minutes within an hour, otherwise the 24-hour time.",
       "required": false,
       "default": "smart",
       "type": "dropdown",
       "data": [
         {
-          "title": "smart",
+          "title": "Smart (42m or 14:30)",
           "value": "smart"
         },
         {
-          "title": "time",
+          "title": "Time (14:30)",
           "value": "time"
         },
         {
-          "title": "icon-only",
+          "title": "Icon Only",
           "value": "icon-only"
         }
       ]
     },
     {
       "name": "hideMenuBarWhenEmpty",
-      "title": "Empty Menu Bar",
-      "description": "Empty Menu Bar for alarms",
+      "title": "Menu Bar",
+      "description": "Hide the menu bar icon when no alarms are enabled.",
       "required": false,
       "default": false,
       "type": "checkbox",

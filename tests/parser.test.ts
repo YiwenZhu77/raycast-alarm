@@ -98,3 +98,63 @@ it("does not silently reinterpret negative countdowns or malformed clock values"
   for (const query of ["-1m", "-1h30m", "8:60", "8:30:99", "09:30:00:45"])
     expect(parseAlarmInput(query, now).ok).toBe(false);
 });
+it("keeps late morning at noon", () => expect(parse("中午11点").hour).toBe(11));
+it("rolls Friday night to Saturday", () =>
+  expect(parse("周五晚上12点").triggerAt).toEqual(new Date(2026, 11, 19)));
+it("allows spaced minutes", () =>
+  expect(parse("每天 8点 30分")).toMatchObject({
+    hour: 8,
+    minute: 30,
+    title: "",
+    recurrence: { kind: "daily" },
+  }));
+it.each(["每周一、三、五 8点", "每周一,三,五 8点"])("parses %s", (q) =>
+  expect(parse(q)).toMatchObject({
+    title: "",
+    hour: 8,
+    recurrence: { kind: "weekly", daysOfWeek: [1, 3, 5] },
+  }),
+);
+it.each(["and", "&", ",", "/"])(
+  "includes every weekday separated by %s",
+  (sep) =>
+    expect(parse("every mon " + sep + " wed 9am")).toMatchObject({
+      title: "",
+      recurrence: { kind: "weekly", daysOfWeek: [1, 3] },
+      triggerAt: new Date(2026, 11, 21, 9),
+    }),
+);
+it.each([
+  ["-1h 30m", "invalid_time"],
+  ["8:30-9:30", "ambiguous"],
+  ["明天 工作日 8点", "ambiguous"],
+])("rejects %s", (q, code) =>
+  expect(parseAlarmInput(q, new Date(2026, 11, 18, 12))).toMatchObject({
+    ok: false,
+    code,
+  }),
+);
+it("keeps the requested clock through New York spring forward", async () => {
+  const previous = process.env.TZ;
+  try {
+    process.env.TZ = "America/New_York";
+    const { createAlarmFromParsed, dismissAlarm } =
+      await import("../src/core/state-machine");
+    const p = parseAlarmInput("daily 2:30", new Date(2026, 2, 8, 1));
+    if (!p.ok) throw Error(p.message);
+    expect(p.value.triggerAt.getHours()).toBe(3);
+    const a = createAlarmFromParsed(p.value);
+    expect(a.hour).toBe(2);
+    expect(dismissAlarm(a, p.value.triggerAt).nextTriggerAt).toBe(
+      new Date(2026, 2, 9, 2, 30).toISOString(),
+    );
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+});
+it("distinguishes explicit date changes from titles in the form", () => {
+  expect(parse("tomorrow 8am").explicitDate).toBe(true);
+  expect(parse("8am money").explicitDate).toBe(false);
+  expect(parse("every MON AND WED 9am").recurrence.daysOfWeek).toEqual([1, 3]);
+});

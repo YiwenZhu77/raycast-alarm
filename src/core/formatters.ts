@@ -24,10 +24,13 @@ export function formatMenuBarTitle(
   a: Alarm | undefined,
   mode: AlarmSettings["menuBarDisplayMode"],
   now = new Date(),
+  ringingCount = 1,
 ) {
   if (!a) return;
   if (a.status === "ringing")
-    return [...(a.title || "Alarm")].slice(0, 12).join("");
+    return ringingCount > 1
+      ? ringingCount + " alarms"
+      : truncate(a.title || "Alarm", 12);
   if (mode === "icon-only") return;
   const ms = Date.parse(a.nextTriggerAt!) - +now;
   return mode === "time" || ms > 3600000
@@ -46,9 +49,21 @@ export function dayLabel(date: Date, now = new Date()) {
 }
 export function formatHudSuccess(p: ParsedAlarm, now = new Date()) {
   const day = dayLabel(p.triggerAt, now);
+  if (+p.triggerAt - +now > 86400000) {
+    const d = p.triggerAt;
+    return (
+      "Alarm set · " +
+      formatTime24(d) +
+      " " +
+      day +
+      (+d - +now >= 7 * 86400000
+        ? " " + (d.getMonth() + 1) + "/" + d.getDate()
+        : "")
+    );
+  }
   return (
     "Alarm set · " +
-    formatTime24(p) +
+    formatTime24(p.triggerAt) +
     (day ? " " + (day === "Tomorrow" ? "tomorrow" : day) : "") +
     (p.rolledOverToTomorrow
       ? " (today's has passed)"
@@ -67,16 +82,24 @@ export function formatRowAccessories(
   const status = {
     ringing: "Ringing",
     scheduled:
+      (a.recurrence.kind !== "none" &&
+      a.lastMissedAt &&
+      +now - Date.parse(a.lastMissedAt) < 86400000
+        ? "Missed · "
+        : "") +
       (a.skippedUntil ? "Skipped · " : "") +
       (+date - +now >= 86400000
         ? dayLabel(date, now)
         : formatCountdown(date, now)),
-    snoozed: "snoozed · " + formatCountdown(date, now),
+    snoozed: "Snoozed · " + formatCountdown(date, now),
     auto_snoozing:
-      "auto " +
-      a.autoSnoozeCount +
-      "/" +
-      (a.autoSnoozeMaxCount ?? settings.autoSnoozeMaxCount),
+      "Auto " +
+      formatSnoozeProgress(
+        a.autoSnoozeCount,
+        a.autoSnoozeMaxCount ?? settings.autoSnoozeMaxCount,
+      ) +
+      " · " +
+      alarmTime(a),
     missed: "Missed",
     disabled: "Off",
     completed: "Completed",
@@ -146,29 +169,92 @@ export function formatAlertPayload(
   s: AlarmSettings,
   now = new Date(),
 ) {
-  const title = (a: Alarm) => (alarmTime(a) + "  " + a.title).trim();
+  const late = (a: Alarm) => +now - Date.parse(a.nextTriggerAt!) > 5000;
+  const title = (a: Alarm) =>
+    [formatTime24(a), a.title.trim()].filter(Boolean).join("  ");
   const detail = (a: Alarm) =>
     [
       a.tags.map((t) => "#" + t).join(" "),
       formatRecurrenceShort(a.recurrence),
       a.autoSnoozeCount
-        ? "Reminder " +
-          a.autoSnoozeCount +
-          " of " +
-          (a.autoSnoozeMaxCount ?? s.autoSnoozeMaxCount)
+        ? formatSnoozeReminderLine(
+            a.autoSnoozeCount,
+            a.autoSnoozeMaxCount ?? s.autoSnoozeMaxCount,
+          )
         : "",
-      +now - Date.parse(a.nextTriggerAt!) > 5000
-        ? "Scheduled for " + alarmTime(a) + " — your Mac was asleep"
+      late(a)
+        ? "Scheduled for " +
+          alarmTime(a) +
+          (rows.length === 1 ? " — your Mac was asleep" : "")
         : "",
     ]
       .filter(Boolean)
       .join(" · ");
-  return rows.length === 1
-    ? { title: title(rows[0]), body: detail(rows[0]) }
-    : {
-        title: rows.length + " alarms",
-        body: rows
-          .map((a) => [title(a), detail(a)].filter(Boolean).join(" · "))
-          .join("\n"),
-      };
+  if (rows.length === 1)
+    return {
+      title: title(rows[0]),
+      body:
+        detail(rows[0]) ||
+        "Return snoozes " + s.defaultSnoozeMinutes + " min · Esc dismisses",
+    };
+  return {
+    title: rows.length + " alarms",
+    body:
+      rows
+        .map((a) => [title(a), detail(a)].filter(Boolean).join(" · "))
+        .join("\n") + (rows.some(late) ? "\n\nyour Mac was asleep" : ""),
+  };
+}
+export function formatSnoozeProgress(count: number, max: number | "unlimited") {
+  return String(count) + (max === "unlimited" ? "" : "/" + max);
+}
+export function formatSnoozeReminderLine(
+  count: number,
+  max: number | "unlimited",
+) {
+  return "Reminder " + formatSnoozeProgress(count, max).replace("/", " of ");
+}
+export function truncate(text: string, limit: number) {
+  const chars = [...text];
+  return chars.length > limit ? chars.slice(0, limit - 1).join("") + "…" : text;
+}
+export const buildAlarmSummary = (a: Alarm) =>
+  [alarmTime(a), a.title.trim()].filter(Boolean).join(" ");
+export function formatNext(a: Alarm, now = new Date()) {
+  const d = new Date(a.nextTriggerAt!);
+  return (
+    [alarmTime(a), a.title.trim()].filter(Boolean).join("  ") +
+    " · " +
+    (dayLabel(d, now) || formatCountdown(d, now))
+  );
+}
+export function formatMissed(a: Alarm, now = new Date()) {
+  const d = new Date(a.lastMissedAt!),
+    yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const when =
+    d.toDateString() === now.toDateString()
+      ? "Today"
+      : d.toDateString() === yesterday.toDateString()
+        ? "Yesterday"
+        : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return (
+    [formatTime24(a), a.title.trim()].filter(Boolean).join("  ") +
+    " · Missed · " +
+    when
+  );
+}
+export function formatPreview(date: Date, now = new Date()) {
+  return (
+    [dayLabel(date, now), formatTime24(date)].filter(Boolean).join(" ") +
+    " · " +
+    formatCountdown(date, now)
+  );
+}
+export function uniqueTags(rows: Alarm[]) {
+  const tags = new Map<string, string>();
+  for (const a of rows)
+    for (const t of a.tags)
+      if (!tags.has(t.toLowerCase())) tags.set(t.toLowerCase(), t);
+  return [...tags.values()];
 }

@@ -12,13 +12,13 @@ import {
   type Alarm,
   type AlarmSettings,
 } from "../core/types";
-import { readStore, updateStore, writeSettings } from "../core/store";
+import { updateStore, writeSettings } from "../core/store";
 import {
-  ensureRunnerDeployed,
+  ensureScheduleHealthy,
   stopRingingAlarms,
   syncSchedule,
 } from "../backend/scheduler";
-import { buildRunnerScript } from "../backend/runner-source";
+
 import { recover } from "../backend/runner";
 import { parseAlarmInput } from "../core/parser";
 import { createAlarmFromParsed } from "../core/state-machine";
@@ -52,18 +52,20 @@ export function preferences(): AlarmSettings {
 export function initialize() {
   const settings = preferences();
   writeSettings(settings);
-  ensureRunnerDeployed(buildRunnerScript(environment.assetsPath));
   return loadAlarms();
 }
+export const scheduleOptions = {
+  caller: "raycast" as const,
+  assetsPath: environment.assetsPath,
+};
 export function loadAlarms() {
-  const revision = readStore().revision;
   const rows = recover();
-  if (readStore().revision !== revision) syncSchedule({ caller: "raycast" });
+  ensureScheduleHealthy(scheduleOptions);
   return rows;
 }
 export async function mutate(change: (rows: Alarm[]) => Alarm[]) {
   const before: Alarm[] = [];
-  loadAlarms();
+  recover();
   const data = updateStore((rows) => {
     before.push(...rows.filter((a) => a.status === "ringing"));
     return change(rows);
@@ -83,7 +85,7 @@ export async function mutate(change: (rows: Alarm[]) => Alarm[]) {
       snoozed.map((a) => a.id),
     );
   try {
-    syncSchedule({ caller: "raycast" });
+    syncSchedule(scheduleOptions);
   } catch (e) {
     throw Error(
       "Changes saved, scheduling failed. Use Repair Scheduler. " + String(e),

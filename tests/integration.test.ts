@@ -1,6 +1,6 @@
 import { it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildRunnerScript } from "../src/backend/runner-source";
 import { ensureRunnerDeployed } from "../src/backend/scheduler";
@@ -22,7 +22,7 @@ import {syncBuiltinESMExports} from 'node:module'
 import {EventEmitter} from 'node:events'
 cp.execFileSync=()=>{throw Error("Unexpected subprocess")}
 cp.spawn=(file,args,opts)=>{
-const proc=Object.assign(new EventEmitter(),{pid:42,stdout:new EventEmitter(),exitCode:null,signalCode:null,unref(){},kill(){console.log("kill",file);queueMicrotask(()=>proc.emit("close"))}})
+const proc=Object.assign(new EventEmitter(),{pid:42,stderr:new EventEmitter(),stdout:new EventEmitter(),exitCode:null,signalCode:null,unref(){},kill(){console.log("kill",file);queueMicrotask(()=>proc.emit("close"))}})
 console.log(file,args[0],Date.now(),args[1])
 if(file.endsWith('osascript')){
  console.log(opts.env.ALARM_TITLE)
@@ -63,4 +63,25 @@ syncBuiltinESMExports()
     "snoozed",
   ]);
   expect(readRunnerLock()).toBeNull();
+});
+it("persists helper failure diagnostics even with detached stderr", () => {
+  const file = ensureRunnerDeployed(buildRunnerScript());
+  const mock = join(getDataDir(), "fail-reload.mjs");
+  writeFileSync(
+    mock,
+    `import cp from 'node:child_process'
+ import {syncBuiltinESMExports} from 'node:module'
+ cp.execFileSync=()=>{throw Error("launchctl failure")}
+ syncBuiltinESMExports()`,
+  );
+  expect(() =>
+    execFileSync(process.execPath, ["--import", mock, file, "--reload", "0"], {
+      stdio: "ignore",
+    }),
+  ).toThrow();
+  expect(
+    JSON.parse(
+      readFileSync(join(getDataDir(), "scheduler-status.json"), "utf8"),
+    ).error,
+  ).toContain("launchctl failure");
 });

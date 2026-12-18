@@ -1,9 +1,12 @@
 import { Action, ActionPanel, Form, Icon, useNavigation } from "@raycast/api";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { parseAlarmInput } from "../core/parser";
-import { createAlarmFromParsed, toggleAlarm } from "../core/state-machine";
+import {
+  createAlarmFromParsed,
+  updateAlarmFromForm,
+} from "../core/state-machine";
 import { computeNextOccurrence } from "../core/recurrence";
-import { formatTime24 } from "../core/formatters";
+import { formatPreview, formatTime24 } from "../core/formatters";
 import {
   SYSTEM_SOUNDS,
   type Alarm,
@@ -26,12 +29,15 @@ export function AlarmForm({ alarm, query, onSaved }: Props) {
   );
   const [days, setDays] = useState(alarm?.recurrence.daysOfWeek?.map(String));
   const [sound, setSound] = useState(alarm?.sound ?? "");
+  const previousSound = useRef(sound);
+  const [touched, setTouched] = useState(false);
   const parsed = parseAlarmInput(time);
   const rule = parsed.ok
     ? parsed.value.recurrence
     : { kind: "none" as const, daysOfWeek: [] };
   const repeat = kind ?? rule.kind;
   const selected = days ?? rule.daysOfWeek?.map(String) ?? [];
+  const missingDays = repeat === "weekly" && !selected.length;
   const settings = preferences();
   useEffect(() => stopSoundPreview, []);
   function resolve() {
@@ -47,7 +53,9 @@ export function AlarmForm({ alarm, query, onSaved }: Props) {
       time ===
         formatTime24(alarm) +
           (alarm.second ? ":" + String(alarm.second).padStart(2, "0") : "") &&
-      JSON.stringify(recurrence) === JSON.stringify(alarm.recurrence);
+      recurrence.kind === alarm.recurrence.kind &&
+      [...selected].sort().join() ===
+        [...(alarm.recurrence.daysOfWeek ?? [])].sort().join();
     if (
       unchanged &&
       alarm.nextTriggerAt &&
@@ -64,18 +72,14 @@ export function AlarmForm({ alarm, query, onSaved }: Props) {
       );
     return { ...p, recurrence };
   }
-  let info = "";
-  try {
-    info = resolve().triggerAt.toLocaleString();
-  } catch (e) {
-    info = (e as Error).message;
-  }
+  const info =
+    parsed.ok && !missingDays ? formatPreview(resolve().triggerAt) : undefined;
   async function save(values: { title: string; tags: string }) {
+    setTouched(true);
+    if (!parsed.ok || missingDays) return;
     try {
       const p = resolve();
-      const next = {
-        ...alarm,
-        ...createAlarmFromParsed(p),
+      const metadata = {
         sound: sound || undefined,
         title: values.title.trim() || p.title,
         tags: values.tags.trim()
@@ -84,17 +88,25 @@ export function AlarmForm({ alarm, query, onSaved }: Props) {
               .map((t) => t.replace(/^#/, ""))
               .filter(Boolean)
           : p.tags,
-        ringingSessionId: null,
-        ringingSince: null,
-        completedAt: null,
-        skippedUntil: null,
       };
       if (alarm)
-        await changeAlarm(alarm, (old) => {
-          const edited = { ...next, id: old.id, createdAt: old.createdAt };
-          return old.enabled ? edited : toggleAlarm(edited);
-        });
-      else await mutate((rows) => [...rows, next]);
+        await changeAlarm(alarm, (old) =>
+          updateAlarmFromForm(old, {
+            ...metadata,
+            hour: p.hour,
+            minute: p.minute,
+            second: p.second,
+            recurrence: p.recurrence,
+            triggerAt: p.triggerAt,
+            explicitDate: p.explicitDate,
+            isRelative: p.isRelative,
+          }),
+        );
+      else
+        await mutate((rows) => [
+          ...rows,
+          { ...createAlarmFromParsed(p), ...metadata },
+        ]);
       onSaved();
       pop();
     } catch (e) {
@@ -107,9 +119,18 @@ export function AlarmForm({ alarm, query, onSaved }: Props) {
       actions={
         <ActionPanel>
           <Action.SubmitForm
-            icon={Icon.Alarm}
+            icon={alarm ? Icon.Check : Icon.Alarm}
             title={alarm ? "Save Alarm" : "Create Alarm"}
             onSubmit={save}
+          />
+          <Action
+            title="Preview Sound"
+            icon={Icon.SpeakerOn}
+            // eslint-disable-next-line @raycast/no-reserved-shortcut -- This form has no search-bar dropdown.
+            shortcut={{ modifiers: ["cmd"], key: "p" }}
+            onAction={() =>
+              previewSound(sound || settings.defaultSound, settings.soundVolume)
+            }
           />
         </ActionPanel>
       }
@@ -119,10 +140,13 @@ export function AlarmForm({ alarm, query, onSaved }: Props) {
         title="Time"
         placeholder="7:30am, 30m, 明早7点"
         value={time}
-        onChange={setTime}
-        info={info}
+        onChange={(v) => {
+          setTime(v);
+          if (v !== time) setTouched(true);
+        }}
+        error={touched && !parsed.ok ? parsed.message : undefined}
       />
-      <Form.Description title="Next" text={info} />
+      {info && <Form.Description title="Next" text={info} />}
       <Form.TextField
         id="title"
         title="Name"
@@ -156,6 +180,7 @@ export function AlarmForm({ alarm, query, onSaved }: Props) {
           id="days"
           title="Days"
           value={selected}
+          error={missingDays ? "Pick at least one day" : undefined}
           onChange={setDays}
         >
           {[
@@ -180,6 +205,8 @@ export function AlarmForm({ alarm, query, onSaved }: Props) {
         title="Sound"
         value={sound}
         onChange={(v) => {
+          if (previousSound.current === v) return;
+          previousSound.current = v;
           setSound(v);
           previewSound(v || settings.defaultSound, settings.soundVolume);
         }}

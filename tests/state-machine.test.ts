@@ -89,3 +89,49 @@ it("does not resurface an abandoned session after a multi-day sleep", () => {
     autoSnoozeCount: 0,
   });
 });
+it("catches today's occurrence after sleeping through yesterday", () => {
+  const wake = new Date(2026, 11, 17, 8, 1);
+  const [a] = state.reconcileAlarms([alarm(true)], settings, wake, null);
+  expect(state.findDueAlarms([a], wake)[0]?.nextTriggerAt).toBe(
+    new Date(2026, 11, 17, 8).toISOString(),
+  );
+});
+it("preserves runtime fields on metadata-only edits", () => {
+  for (const a of [
+    state.startRinging(alarm(), "s", now),
+    state.snoozeAlarm(alarm(), 5, now, true),
+    state.skipNextOccurrence(alarm(true), now),
+    state.toggleAlarm(alarm(), now),
+  ]) {
+    expect(
+      state.updateAlarmFromForm(a, { title: "New", volume: 0.5 }, now),
+    ).toEqual({ ...a, title: "New", volume: 0.5 });
+  }
+});
+it("ends a ringing session on time change", () => {
+  const a = state.startRinging({ ...alarm(), autoSnoozeCount: 2 }, "s", now);
+  const edited = state.updateAlarmFromForm(a, { hour: 9 }, now);
+  expect(edited).toMatchObject({
+    status: "scheduled",
+    ringingSessionId: null,
+    autoSnoozeCount: 0,
+    nextTriggerAt: new Date(2026, 11, 16, 9).toISOString(),
+  });
+  expect(edited.triggerToken).not.toBe(a.triggerToken);
+});
+it("does not reset a snooze when the form supplies a resolved clock", () => {
+  const a = state.snoozeAlarm(alarm(true), 5, now, true);
+  const edited = state.updateAlarmFromForm(
+    a,
+    {
+      hour: 8,
+      minute: 0,
+      second: 0,
+      recurrence: { kind: "daily" },
+      triggerAt: new Date(2026, 11, 17, 8),
+      title: "Tea!",
+    },
+    now,
+  );
+  expect(edited).toEqual({ ...a, title: "Tea!" });
+});

@@ -48,3 +48,12 @@ it("serializes concurrent writers from separate node processes", async () => {
   );
   expect(db.readStore().alarms).toHaveLength(6);
 });
+it("honors short timeouts and a longer scheduler stale threshold", () => {
+  const dir = join(db.getDataDir(), "schedule.lock");
+  mkdirSync(dir);
+  const recent = new Date(Date.now() - 15000);
+  utimesSync(dir, recent, recent);
+  expect(() => db.withLock(() => true, "schedule.lock", 0)).toThrow("busy");
+  utimesSync(dir, 1, 1);
+  expect(db.withLock(() => true, "schedule.lock", 0)).toBe(true);
+});

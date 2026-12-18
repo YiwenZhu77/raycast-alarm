@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Alarm, AlarmSettings, AlarmStatus } from "./types";
 import type { ParsedAlarm } from "./parser";
-import { computeNextOccurrence } from "./recurrence";
+import { computeNextOccurrence, latestOccurrence } from "./recurrence";
 export const makeTriggerToken = () => randomUUID();
 type Fields = Pick<
   ParsedAlarm,
@@ -136,7 +136,22 @@ export function reconcileAlarms(
       if (+now - Date.parse(a.nextTriggerAt) <= 43200000)
         return autoSnoozeOrMissAlarm(a, s, now);
     }
-    return +now - Date.parse(a.nextTriggerAt) > 43200000 ? miss(a, now) : a;
+    if (+now - Date.parse(a.nextTriggerAt) <= 43200000) return a;
+    if (a.recurrence.kind !== "none") {
+      const latest = latestOccurrence(
+        a.hour,
+        a.minute,
+        a.second,
+        a.recurrence,
+        now,
+      );
+      if (+now - +latest <= 43200000)
+        return {
+          ...transition(a, "scheduled", latest, now),
+          lastMissedAt: now.toISOString(),
+        };
+    }
+    return miss(a, now);
   });
 }
 export const scheduled = (rows: Alarm[]) =>
@@ -148,3 +163,37 @@ export const scheduled = (rows: Alarm[]) =>
 export const findNextScheduledAlarm = (rows: Alarm[]) => scheduled(rows)[0];
 export const findDueAlarms = (rows: Alarm[], now: Date) =>
   scheduled(rows).filter((a) => Date.parse(a.nextTriggerAt!) <= +now);
+
+type FormPatch = { explicitDate?: boolean; isRelative?: boolean } & Partial<
+  Fields &
+    Pick<
+      Alarm,
+      | "sound"
+      | "volume"
+      | "autoSnoozeEnabled"
+      | "autoSnoozeIntervalMinutes"
+      | "autoSnoozeMaxCount"
+    >
+>;
+export function updateAlarmFromForm(
+  existing: Alarm,
+  { triggerAt, explicitDate, isRelative, ...patch }: FormPatch,
+  now = new Date(),
+) {
+  const edited = { ...existing, ...patch, updatedAt: now.toISOString() };
+  const days = (a: Alarm) =>
+    [...new Set(a.recurrence.daysOfWeek)].sort().join();
+  if (
+    edited.hour === existing.hour &&
+    edited.minute === existing.minute &&
+    edited.second === existing.second &&
+    edited.recurrence.kind === existing.recurrence.kind &&
+    days(edited) === days(existing) &&
+    !isRelative &&
+    (!explicitDate || triggerAt?.toISOString() === existing.nextTriggerAt)
+  )
+    return edited;
+  return existing.enabled
+    ? transition(edited, "scheduled", triggerAt ?? next(edited, now), now)
+    : transition(edited, "disabled", null, now);
+}

@@ -119,3 +119,126 @@ it("passes an explicitly injected LaunchAgents directory through to the helper",
     readFileSync(join(custom, "com.raycast-alarm.scheduler.plist"), "utf8"),
   ).toContain("special&amp;test");
 });
+import { writeFileSync, rmSync } from "node:fs";
+const deployed = join(getDataDir(), "bin/alarm-runner.mjs");
+it("redeploys missing and outdated runners on each schedule write", () => {
+  set(314000);
+  rmSync(deployed, { force: true });
+  scheduler.syncSchedule(options);
+  expect(readFileSync(deployed, "utf8")).toBe(buildRunnerScript());
+  writeFileSync(deployed, "stale");
+  scheduler.syncSchedule(options);
+  expect(readFileSync(deployed, "utf8")).toBe(buildRunnerScript());
+});
+it("repairs unloaded or drifted schedules but leaves healthy services alone", () => {
+  set(314000);
+  scheduler.syncSchedule(options);
+  const loaded =
+    "program = " +
+    process.execPath +
+    "\n" +
+    deployed +
+    '\n"Month" => 12\n"Day" => 16\n"Hour" => 12\n"Minute" => 4';
+  const ctl = vi.fn(() => loaded);
+  scheduler.ensureScheduleHealthy({ ...options, exec: ctl });
+  expect(ctl).toHaveBeenCalledTimes(1);
+  for (const result of [
+    "",
+    loaded.replace("=> 4", "=> 5"),
+    loaded.replace(process.execPath, "/missing/node"),
+  ]) {
+    ctl.mockClear().mockReturnValueOnce(result);
+    scheduler.ensureScheduleHealthy({ ...options, exec: ctl });
+    expect(ctl.mock.calls).toContainEqual([
+      "/bin/launchctl",
+      ["bootstrap", expect.any(String), plist],
+    ]);
+  }
+});
+it("records reload failures and clears the error after repair", () => {
+  set(314000);
+  expect(() =>
+    scheduler.syncSchedule({
+      ...options,
+      exec: () => {
+        throw Error("reload denied");
+      },
+    }),
+  ).toThrow();
+  expect(scheduler.getHealthStatus(exec)).toContain("reload denied");
+  scheduler.ensureScheduleHealthy(options);
+  expect(scheduler.getHealthStatus(exec)).not.toContain("reload denied");
+});
+it("rejects a non-executable node in the plist", () => {
+  set(314000);
+  scheduler.syncSchedule(options);
+  const node = join(getDataDir(), "node");
+  writeFileSync(node, "");
+  writeFileSync(
+    plist,
+    readFileSync(plist, "utf8").replace(process.execPath, node),
+  );
+  expect(scheduler.getHealthStatus(exec)).toMatch(/Node/);
+});
+it("prefers a stable executable before the current runtime", () => {
+  expect(
+    scheduler.nodePath(
+      (p) => p === "/usr/local/bin/node" || p === process.execPath,
+    ),
+  ).toBe("/usr/local/bin/node");
+});
+it("updates the plist without bootout during ringing", () => {
+  rmSync(plist, { force: true });
+  set(314000);
+  writeRunnerLock({
+    pid: 42,
+    sessionId: "s",
+    alarmIds: ["id"],
+    startedAt: now.toISOString(),
+  });
+  exec.mockReturnValueOnce(process.execPath + " " + deployed);
+  scheduler.syncSchedule(options);
+  expect(readFileSync(plist, "utf8")).toContain(
+    "<key>Minute</key><integer>4</integer>",
+  );
+  expect(exec.mock.calls.map((c) => c[0])).toEqual(["/bin/ps"]);
+});
+it("does not restart an already waiting runner at the near threshold", () => {
+  set(90000);
+  scheduler.syncSchedule(options);
+  const ctl = vi.fn(
+    () =>
+      "state = running\nprogram = " +
+      process.execPath +
+      "\n" +
+      deployed +
+      '\n"Month" => 12\n"Day" => 16\n"Hour" => 12\n"Minute" => 0',
+  );
+  scheduler.ensureScheduleHealthy({
+    ...options,
+    now: new Date(+now + 20000),
+    exec: ctl,
+  });
+  expect(ctl.mock.calls).toEqual([
+    ["/bin/launchctl", ["print", expect.any(String)]],
+  ]);
+});
+it("reloads a newly repaired runner even if the old service is still loaded", () => {
+  set(314000);
+  scheduler.syncSchedule(options);
+  rmSync(deployed);
+  const ctl = vi.fn(
+    () =>
+      "program = " +
+      process.execPath +
+      "\n" +
+      deployed +
+      '\n"Month" => 12\n"Day" => 16\n"Hour" => 12\n"Minute" => 4',
+  );
+  scheduler.ensureScheduleHealthy({ ...options, exec: ctl });
+  expect(readFileSync(deployed, "utf8")).toBe(buildRunnerScript());
+  expect(ctl.mock.calls).toContainEqual([
+    "/bin/launchctl",
+    ["bootstrap", expect.any(String), plist],
+  ]);
+});

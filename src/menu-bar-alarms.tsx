@@ -1,12 +1,19 @@
 import {
   Color,
+  showHUD,
   Icon,
   Keyboard,
   MenuBarExtra as Menu,
   openExtensionPreferences,
 } from "@raycast/api";
-import { useState } from "react";
-import { alarmTime, formatMenuBarTitle, formatTime24 } from "./core/formatters";
+import { useAlarms } from "./lib/use-alarms";
+import {
+  alarmTime,
+  formatMenuBarTitle,
+  formatMissed,
+  formatNext,
+  formatHudSuccess,
+} from "./core/formatters";
 import {
   dismissAlarm,
   scheduled,
@@ -16,8 +23,6 @@ import {
 } from "./core/state-machine";
 import {
   changeAlarm,
-  initialize,
-  loadAlarms,
   mutate,
   openManage,
   preferences,
@@ -25,7 +30,7 @@ import {
   report,
 } from "./lib/preferences";
 export default function Command() {
-  const [rows, setRows] = useState(initialize);
+  const { rows, refresh } = useAlarms();
   const s = preferences();
   const next = scheduled(rows).slice(0, 5);
   const ringing = rows.filter((a) => a.status === "ringing");
@@ -40,12 +45,12 @@ export default function Command() {
     return null;
   const click = (fn: () => unknown) => async () => {
     try {
-      setRows(loadAlarms());
+      refresh();
       await fn();
     } catch (e) {
       await report(e);
     } finally {
-      setRows(loadAlarms());
+      refresh();
     }
   };
   return (
@@ -55,7 +60,12 @@ export default function Command() {
           ? { source: Icon.Bell, tintColor: Color.Red }
           : Icon.Alarm
       }
-      title={formatMenuBarTitle(ringing[0] ?? next[0], s.menuBarDisplayMode)}
+      title={formatMenuBarTitle(
+        ringing[0] ?? next[0],
+        s.menuBarDisplayMode,
+        new Date(),
+        ringing.length,
+      )}
     >
       {ringing.map((a, i) => (
         <Menu.Section
@@ -63,6 +73,7 @@ export default function Command() {
           title={"Ringing — " + (a.title || alarmTime(a))}
         >
           <Menu.Item
+            icon={Icon.BellDisabled}
             title="Dismiss"
             shortcut={i ? undefined : { modifiers: ["cmd"], key: "d" }}
             onAction={click(() => changeAlarm(a, dismissAlarm))}
@@ -70,6 +81,7 @@ export default function Command() {
           {[n, 2 * n].map((m) => (
             <Menu.Item
               key={m}
+              icon={Icon.Clock}
               title={"Snooze " + m + " min"}
               shortcut={
                 !i && m === n ? { modifiers: ["cmd"], key: "s" } : undefined
@@ -84,7 +96,7 @@ export default function Command() {
           {missed.map((a) => (
             <Menu.Item
               key={a.id}
-              title={formatTime24(a) + "  " + a.title}
+              title={formatMissed(a)}
               icon={{ source: Icon.Bell, tintColor: Color.Orange }}
               onAction={click(() => openManage({ edit: a.id }))}
             />
@@ -112,9 +124,10 @@ export default function Command() {
       {!!next.length && (
         <Menu.Section title="Next">
           {next.map((a) => (
-            <Menu.Submenu key={a.id} title={alarmTime(a) + "  " + a.title}>
+            <Menu.Submenu key={a.id} title={formatNext(a)}>
               {a.recurrence.kind !== "none" && (
                 <Menu.Item
+                  icon={Icon.Forward}
                   title="Skip Next"
                   onAction={click(() => changeAlarm(a, skipNextOccurrence))}
                 />
@@ -137,21 +150,26 @@ export default function Command() {
             <Menu.Item
               key={m}
               title={m === 60 ? "1 hour" : m + " min"}
-              onAction={click(() => quickAdd(m + "m"))}
+              onAction={click(async () =>
+                showHUD(formatHudSuccess(await quickAdd(m + "m"))),
+              )}
             />
           ))}
         </Menu.Submenu>
         <Menu.Item
+          icon={Icon.Plus}
           title="New Alarm…"
           shortcut={Keyboard.Shortcut.Common.New}
           onAction={click(() => openManage({ newAlarm: true }))}
         />
         <Menu.Item
+          icon={Icon.AppWindowList}
           title="Open Manage Alarms"
           shortcut={Keyboard.Shortcut.Common.Open}
           onAction={click(() => openManage())}
         />
         <Menu.Item
+          icon={Icon.Gear}
           title="Preferences…"
           shortcut={{ modifiers: ["cmd", "shift"], key: "," }}
           onAction={click(openExtensionPreferences)}

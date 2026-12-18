@@ -66,3 +66,78 @@ it("compiles the native AppleScript without displaying it", async () => {
     runner.alertScript(settings),
   ]);
 });
+function due() {
+  return createAlarmFromFields({
+    title: "Tea",
+    tags: [],
+    triggerAt: new Date(),
+    hour: 8,
+    minute: 0,
+    second: 0,
+    recurrence: { kind: "none" },
+  });
+}
+it("drains countdowns added while ringing before reload", async () => {
+  updateStore(() => [due()]);
+  const play = vi.fn(async () => {
+    if (play.mock.calls.length === 1) updateStore((rows) => [...rows, due()]);
+    return 0;
+  });
+  await runner.runSession(play, vi.fn());
+  expect(play).toHaveBeenCalledTimes(2);
+  expect(readStore().alarms.every((a) => a.status === "completed")).toBe(true);
+});
+it.each([5, "unlimited"] as const)(
+  "notifies with title and limit %s",
+  (max) => {
+    const a = due(),
+      send = vi.fn();
+    runner.notifyChanges(
+      [a],
+      [
+        {
+          ...a,
+          status: "auto_snoozing",
+          autoSnoozeCount: 2,
+          autoSnoozeMaxCount: max,
+          triggerToken: "new",
+          nextTriggerAt: new Date(2026, 11, 17, 7, 35).toISOString(),
+        },
+      ],
+      settings,
+      send,
+    );
+    expect(send).toHaveBeenCalledWith(
+      "Ringing again at 07:35 · " + (max === 5 ? "2 of 5" : "2"),
+      "Tea",
+    );
+  },
+);
+it("ignores stdout from a failed dialog", () =>
+  expect(runner.dialogResult(1, "Dismiss", settings)).toBeUndefined());
+it("polls dismissals despite an unrelated signal", async () => {
+  const { writeStopSignal } = await import("../src/core/store");
+  writeStopSignal({
+    sessionId: "old",
+    dismissIds: [],
+    snoozeIds: [],
+    requestedAt: new Date().toISOString(),
+  });
+  updateStore(() => []);
+  expect(runner.sessionAction("current")).toBe("stop");
+});
+it("refreshes an open dialog when a second alarm becomes due", async () => {
+  updateStore(() => [due()]);
+  const batches: number[] = [];
+  await runner.runSession(async (rows) => {
+    batches.push(rows.length);
+    if (batches.length === 1) {
+      updateStore((all) => [...all, due()]);
+      expect(runner.sessionAction(rows[0].ringingSessionId!)).toBe("refresh");
+      return "refresh";
+    }
+    return 0;
+  }, vi.fn());
+  expect(batches).toEqual([1, 2]);
+  expect(readRunnerLock()).toBeNull();
+});

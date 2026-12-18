@@ -1,16 +1,17 @@
 import type { RecurrenceRule } from "./types";
-export function computeNextOccurrence(
+function occurrence(
   hour: number,
   minute: number,
   second: number,
   rule: RecurrenceRule,
   after: Date,
+  direction: 1 | -1,
 ) {
   for (let i = 0; i <= 7; i++) {
     const d = new Date(
       after.getFullYear(),
       after.getMonth(),
-      after.getDate() + i,
+      after.getDate() + direction * i,
       hour,
       minute,
       second,
@@ -18,7 +19,7 @@ export function computeNextOccurrence(
     const day = d.getDay(),
       weekend = day === 0 || day === 6;
     if (
-      d <= after ||
+      (direction === 1 ? d <= after : d > after) ||
       (rule.kind === "weekly" && !rule.daysOfWeek?.includes(day)) ||
       (rule.kind === "weekends" && !weekend) ||
       (rule.kind === "weekdays" && weekend)
@@ -27,6 +28,24 @@ export function computeNextOccurrence(
     return d;
   }
   throw Error("Select at least one weekday");
+}
+export function computeNextOccurrence(
+  hour: number,
+  minute: number,
+  second: number,
+  rule: RecurrenceRule,
+  after: Date,
+) {
+  return occurrence(hour, minute, second, rule, after, 1);
+}
+export function latestOccurrence(
+  hour: number,
+  minute: number,
+  second: number,
+  rule: RecurrenceRule,
+  now: Date,
+) {
+  return occurrence(hour, minute, second, rule, now, -1);
 }
 export function formatRecurrenceShort(rule: RecurrenceRule) {
   if (rule.kind === "none") return null;

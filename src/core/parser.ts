@@ -11,6 +11,7 @@ export interface ParsedAlarm {
   isRelative: boolean;
   rolledOverToTomorrow: boolean;
   explicitCreate: boolean;
+  explicitDate?: boolean;
 }
 
 export type ParseResult =
@@ -56,7 +57,7 @@ const duration = new RegExp(
   "gi",
 );
 const clock =
-  /(?<![a-z0-9.:-])(?:at\s+)?(明早|早上|上午|中午|下午|今晚|晚上|凌晨)?\s*(\d+)(?:(?::(\d{2})(?::(\d{2}))?|点(半|\d{1,2}分?)?)\s*(am|pm)?|\s*(am|pm))(?![a-z0-9:])/gi;
+  /(?<![a-z0-9.:-])(?:at\s+)?(明早|早上|上午|中午|下午|今晚|晚上|凌晨)?\s*(\d+)(?:(?::(\d{2})(?::(\d{2}))?|点(?:\s*(半|\d{1,2}分?))?)\s*(am|pm)?|\s*(am|pm))(?![a-z0-9:])/gi;
 export function parseAlarmInput(input: string, now = new Date()): ParseResult {
   if (!input.trim()) return fail("empty");
   const tags: string[] = [];
@@ -71,21 +72,31 @@ export function parseAlarmInput(input: string, now = new Date()): ParseResult {
     });
   let recurrence: RecurrenceRule = { kind: "none" };
   const weekly = new RegExp(
-    "\\bevery\\s+((?:" + weekday + ")(?:\\s*[,/]\\s*(?:" + weekday + "))*)\\b",
+    "\\bevery\\s+((?:" +
+      weekday +
+      ")(?:\\s*(?:[,/&]|and)\\s*(?:" +
+      weekday +
+      "))*)\\b",
     "i",
   );
   text = text
     .replace(weekly, (_, days: string) => {
       recurrence = {
         kind: "weekly",
-        daysOfWeek: days.split(/\s*[,/]\s*/).map(dayIndex),
+        daysOfWeek: days.split(/\s*(?:[,/&]|and)\s*/i).map(dayIndex),
       };
       return " ";
     })
-    .replace(/每周([一二三四五六日天]+)/, (_, days: string) => {
-      recurrence = { kind: "weekly", daysOfWeek: [...days].map(cnDay) };
-      return " ";
-    })
+    .replace(
+      /每周([一二三四五六日天](?:\s*[、,，]?\s*[一二三四五六日天])*)/,
+      (_, days: string) => {
+        recurrence = {
+          kind: "weekly",
+          daysOfWeek: [...days.replace(/[、,，\s]/g, "")].map(cnDay),
+        };
+        return " ";
+      },
+    )
     .replace(
       /每天|工作日|周末|\b(?:every day|daily|(?:every )?weekdays?|(?:every )?weekends?)\b/i,
       (s) => {
@@ -107,6 +118,11 @@ export function parseAlarmInput(input: string, now = new Date()): ParseResult {
   );
   const date = text.match(datePattern)?.[0].toLowerCase();
   text = text.replace(datePattern, " ");
+  if (/(?:^|\s)-\d+(?:\.\d+)?\s*(?:小时|分钟|秒|h|m|s)/i.test(text))
+    return fail("invalid_time");
+  if (/\d:\d{2}\s*[-–—]\s*\d+:\d{2}/.test(text)) return fail("ambiguous");
+  if (recurrence.kind !== "none" && (date || /明早|今晚/.test(text)))
+    return fail("ambiguous");
   const times = [...text.matchAll(clock)],
     durations = [...text.matchAll(duration)];
   if (times.length + durations.length > 1) return fail("ambiguous");
@@ -120,6 +136,7 @@ export function parseAlarmInput(input: string, now = new Date()): ParseResult {
     .replace((times[0] ?? durations[0])[0], " ")
     .trim()
     .replace(/\s+/g, " ");
+  let wall: Pick<ParsedAlarm, "hour" | "minute" | "second"> | undefined;
   let triggerAt: Date,
     rolledOverToTomorrow = false;
   if (durations.length) {
@@ -148,9 +165,14 @@ export function parseAlarmInput(input: string, now = new Date()): ParseResult {
     )
       return fail("invalid_time");
     if (suffix) hour = (hour % 12) + (suffix === "pm" ? 12 : 0);
-    else if (/下午|中午|晚上|今晚/.test(period) && hour < 12) hour += 12;
+    else if (
+      (/下午|晚上|今晚/.test(period) && hour < 12) ||
+      (period === "中午" && hour < 11)
+    )
+      hour += 12;
     else if (hour === 12 && /凌晨|早上|上午|明早|晚上|今晚/.test(period))
       hour = 0;
+    wall = { hour, minute, second };
     let offset =
       period === "明早" || date === "明天" || date === "tomorrow"
         ? 1
@@ -167,6 +189,7 @@ export function parseAlarmInput(input: string, now = new Date()): ParseResult {
       offset = /下周|next /.test(date)
         ? 7 - ((now.getDay() + 6) % 7) + ((day + 6) % 7)
         : (day - now.getDay() + 7) % 7;
+      if (midnight) offset++;
       triggerAt = new Date(
         now.getFullYear(),
         now.getMonth(),
@@ -197,14 +220,15 @@ export function parseAlarmInput(input: string, now = new Date()): ParseResult {
     value: {
       title,
       tags,
-      hour: triggerAt.getHours(),
-      minute: triggerAt.getMinutes(),
-      second: triggerAt.getSeconds(),
+      hour: wall?.hour ?? triggerAt.getHours(),
+      minute: wall?.minute ?? triggerAt.getMinutes(),
+      second: wall?.second ?? triggerAt.getSeconds(),
       triggerAt,
       recurrence,
       isRelative: !!durations.length,
       rolledOverToTomorrow,
       explicitCreate,
+      explicitDate: !!date || /明早|今晚/.test(times[0]?.[1] ?? ""),
     },
   };
 }

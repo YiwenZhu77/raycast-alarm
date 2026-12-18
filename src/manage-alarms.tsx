@@ -1,6 +1,7 @@
 import {
   Action,
   ActionPanel,
+  Alert,
   Color,
   confirmAlert,
   Icon,
@@ -15,6 +16,8 @@ import { useEffect, useRef, useState } from "react";
 import { AlarmForm } from "./components/AlarmForm";
 import {
   alarmTime,
+  buildAlarmSummary,
+  uniqueTags,
   dayLabel,
   formatCountdown,
   formatHudSuccess,
@@ -33,7 +36,7 @@ import type { Alarm } from "./core/types";
 import {
   changeAlarm,
   initialize,
-  loadAlarms,
+  scheduleOptions,
   mutate,
   preferences,
   quickAdd,
@@ -44,6 +47,8 @@ import {
   syncSchedule,
   uninstallScheduler,
 } from "./backend/scheduler";
+import { formatRecurrenceShort } from "./core/recurrence";
+import { useAlarms } from "./lib/use-alarms";
 const common = Keyboard.Shortcut.Common;
 function icon(a: Alarm) {
   switch (a.status) {
@@ -66,12 +71,12 @@ export default function Command({
 }: LaunchProps<{
   launchContext: { edit?: string; newAlarm?: boolean; query?: string };
 }>) {
-  const [rows, setRows] = useState(initialize);
+  const { rows, refresh } = useAlarms();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const { push } = useNavigation();
   const settings = preferences();
-  const refresh = () => setRows(loadAlarms());
+
   const opened = useRef(false);
   useEffect(() => {
     if (opened.current) return;
@@ -101,11 +106,11 @@ export default function Command({
       filter === "all" ||
       (filter === "active" && a.enabled) ||
       (filter === "off" && !a.enabled) ||
-      a.tags.some((t) => "#" + t === filter),
+      a.tags.some((t) => "#" + t.toLowerCase() === filter),
   );
   const { matches, parsed, createFirst } = listIntent(filtered, query, now);
   const groups = partitionAlarmsForList(matches, now, !!query);
-  const tags = [...new Set(rows.flatMap((a) => a.tags))];
+  const tags = uniqueTags(rows);
   async function run(fn: () => unknown) {
     try {
       await fn();
@@ -127,31 +132,44 @@ export default function Command({
       title="New Alarm…"
       icon={Icon.Plus}
       shortcut={common.New}
-      target={<AlarmForm onSaved={refresh} />}
+      target={<AlarmForm query={query} onSaved={refresh} />}
     />
   );
   const tools = (
     <ActionPanel.Section title="Scheduler">
       <Action
-        title="Check Scheduler"
+        title="Scheduler Health"
+        icon={Icon.Heartbeat}
         onAction={() => showToast({ title: getHealthStatus() })}
       />
       <Action
         title="Repair Scheduler"
+        icon={Icon.Hammer}
         onAction={() =>
           run(() => {
             initialize();
-            syncSchedule({ caller: "raycast" });
+            syncSchedule(scheduleOptions);
             return showToast({ title: getHealthStatus() });
           })
         }
       />
       <Action
         title="Remove Scheduler"
+        icon={Icon.Trash}
         style={Action.Style.Destructive}
         onAction={() =>
           run(async () => {
-            if (await confirmAlert({ title: "Remove inactive scheduler?" }))
+            if (
+              await confirmAlert({
+                title: "Remove Background Scheduler?",
+                message: "Alarms won't ring until you run Repair Scheduler.",
+                icon: Icon.Trash,
+                primaryAction: {
+                  title: "Remove",
+                  style: Alert.ActionStyle.Destructive,
+                },
+              })
+            )
               uninstallScheduler();
           })
         }
@@ -171,7 +189,8 @@ export default function Command({
     );
     const toggle = (
       <Action
-        title={a.enabled ? "Turn off Alarm" : "Turn on Alarm"}
+        // eslint-disable-next-line @raycast/prefer-title-case -- Capitalize both words of the phrasal verb.
+        title={a.enabled ? "Turn Off Alarm" : "Turn On Alarm"}
         icon={Icon.Switch}
         shortcut={{ modifiers: ["cmd"], key: "t" }}
         onAction={() => change(toggleAlarm)}
@@ -179,93 +198,114 @@ export default function Command({
     );
     return (
       <ActionPanel>
-        {a.status === "ringing" ? (
+        <ActionPanel.Section>
+          {a.status === "ringing" ? (
+            <Action
+              title="Dismiss"
+              icon={Icon.BellDisabled}
+              onAction={() => change(dismissAlarm)}
+            />
+          ) : a.enabled ? (
+            edit
+          ) : (
+            toggle
+          )}
+        </ActionPanel.Section>
+        <ActionPanel.Section title="Alarm">
+          {a.enabled && (
+            <ActionPanel.Submenu
+              title="Snooze"
+              icon={Icon.Clock}
+              shortcut={common.Save}
+            >
+              {[
+                settings.defaultSnoozeMinutes,
+                settings.defaultSnoozeMinutes * 2,
+              ].map((m) => (
+                <Action
+                  key={m}
+                  title={"Snooze " + m + " min"}
+                  onAction={() => change((x) => snoozeAlarm(x, m))}
+                />
+              ))}
+            </ActionPanel.Submenu>
+          )}
+          {a.enabled && a.recurrence.kind !== "none" && (
+            <Action
+              title="Skip Next"
+              icon={Icon.Forward}
+              shortcut={{ modifiers: ["cmd", "shift"], key: "k" }}
+              onAction={() => change(skipNextOccurrence)}
+            />
+          )}
+          {a.enabled && toggle}
+          {(!a.enabled || a.status === "ringing") && edit}
           <Action
-            title="Dismiss"
-            icon={Icon.BellDisabled}
-            onAction={() => change(dismissAlarm)}
-          />
-        ) : a.enabled ? (
-          edit
-        ) : (
-          toggle
-        )}
-        {parsed.ok && (
-          <Action
-            title="Quick Create"
-            shortcut={{ modifiers: ["cmd"], key: "return" }}
-            onAction={create}
-          />
-        )}
-        {a.enabled && (
-          <ActionPanel.Submenu
-            title="Snooze"
-            icon={Icon.Clock}
-            shortcut={common.Save}
-          >
-            {[
-              settings.defaultSnoozeMinutes,
-              settings.defaultSnoozeMinutes * 2,
-            ].map((m) => (
-              <Action
-                key={m}
-                title={"Snooze " + m + " min"}
-                onAction={() => change((x) => snoozeAlarm(x, m))}
-              />
-            ))}
-          </ActionPanel.Submenu>
-        )}
-        {a.enabled && a.recurrence.kind !== "none" && (
-          <Action
-            title="Skip Next"
-            shortcut={{ modifiers: ["cmd", "shift"], key: "k" }}
-            onAction={() => change(skipNextOccurrence)}
-          />
-        )}
-        {a.enabled && toggle}
-        {(!a.enabled || a.status === "ringing") && edit}
-        {newAction}
-        <Action
-          title="Duplicate Alarm"
-          shortcut={{ modifiers: ["cmd"], key: "d" }}
-          onAction={() =>
-            run(() =>
-              mutate((current) => {
-                const source = current.find((x) => x.id === a.id);
-                if (!source) throw Error("Alarm no longer exists");
-                const stamp = new Date().toISOString();
-                const copy = {
-                  ...source,
-                  id: randomUUID(),
-                  createdAt: stamp,
-                  updatedAt: stamp,
-                  triggerToken: randomUUID(),
-                  lastTriggeredAt: null,
-                  lastMissedAt: null,
-                };
-                return [
-                  ...current,
-                  copy.status === "ringing"
-                    ? toggleAlarm(toggleAlarm(copy))
-                    : copy,
-                ];
-              }),
-            )
-          }
-        />
-        <Action
-          title="Delete Alarm"
-          shortcut={{ modifiers: ["ctrl"], key: "x" }}
-          style={Action.Style.Destructive}
-          onAction={async () => {
-            if (
-              await confirmAlert({
-                title: "Delete " + alarmTime(a) + " " + a.title + "?",
+            icon={Icon.Duplicate}
+            title="Duplicate Alarm"
+            shortcut={common.Duplicate}
+            onAction={() =>
+              run(async () => {
+                await mutate((current) => {
+                  const source = current.find((x) => x.id === a.id);
+                  if (!source) throw Error("Alarm no longer exists");
+                  const stamp = new Date().toISOString();
+                  const copy = {
+                    ...source,
+                    id: randomUUID(),
+                    createdAt: stamp,
+                    updatedAt: stamp,
+                    triggerToken: randomUUID(),
+                    lastTriggeredAt: null,
+                    lastMissedAt: null,
+                  };
+                  return [
+                    ...current,
+                    copy.status === "ringing"
+                      ? toggleAlarm(toggleAlarm(copy))
+                      : copy,
+                  ];
+                });
+                await showToast({
+                  title: "Duplicated " + buildAlarmSummary(a),
+                });
               })
-            )
-              await change(() => null);
-          }}
-        />
+            }
+          />
+        </ActionPanel.Section>
+        <ActionPanel.Section title="Create">
+          {newAction}
+          {parsed.ok && (
+            <Action
+              icon={Icon.PlusCircle}
+              title={`Create "${[formatTime24(parsed.value), parsed.value.title].filter(Boolean).join(" ")}"`}
+              shortcut={{ modifiers: ["cmd"], key: "return" }}
+              onAction={create}
+            />
+          )}
+        </ActionPanel.Section>
+        <ActionPanel.Section title="Danger">
+          <Action
+            icon={Icon.Trash}
+            title="Delete Alarm"
+            shortcut={common.Remove}
+            style={Action.Style.Destructive}
+            onAction={async () => {
+              if (
+                await confirmAlert({
+                  title: "Delete Alarm?",
+                  message: buildAlarmSummary(a),
+                  icon: Icon.Trash,
+                  primaryAction: {
+                    title: "Delete",
+                    style: Alert.ActionStyle.Destructive,
+                  },
+                })
+              )
+                await change(() => null);
+            }}
+          />
+        </ActionPanel.Section>
         {tools}
       </ActionPanel>
     );
@@ -289,6 +329,7 @@ export default function Command({
     );
   }
   const p = parsed.ok ? parsed.value : null;
+  const repeatPreview = p && formatRecurrenceShort(p.recurrence);
   const preview = p && (
     <List.Section title="Create">
       <List.Item
@@ -309,6 +350,9 @@ export default function Command({
                   },
                 },
               ]
+            : []),
+          ...(repeatPreview
+            ? [{ icon: Icon.Repeat, text: repeatPreview }]
             : []),
           {
             text: [
@@ -351,12 +395,22 @@ export default function Command({
           value={filter}
           onChange={setFilter}
         >
-          <List.Dropdown.Item title="All" value="all" />
-          <List.Dropdown.Item title="Active" value="active" />
-          <List.Dropdown.Item title="Off" value="off" />
-          {tags.map((t) => (
-            <List.Dropdown.Item key={t} title={"#" + t} value={"#" + t} />
-          ))}
+          <List.Dropdown.Section title="Status">
+            <List.Dropdown.Item title="All" value="all" />
+            <List.Dropdown.Item title="Active" value="active" />
+            <List.Dropdown.Item title="Off" value="off" />
+          </List.Dropdown.Section>
+          {tags.length > 0 && (
+            <List.Dropdown.Section title="Tags">
+              {tags.map((t) => (
+                <List.Dropdown.Item
+                  key={t}
+                  title={"#" + t}
+                  value={"#" + t.toLowerCase()}
+                />
+              ))}
+            </List.Dropdown.Section>
+          )}
         </List.Dropdown>
       }
     >
