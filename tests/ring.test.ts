@@ -2,8 +2,8 @@ import { it, expect, vi, beforeEach } from "vitest";
 import {
   reconcileAndCheckDue,
   triggerDueAlarms,
-  scriptArgs,
 } from "../src/backend/ring";
+import { runAppleScript } from "@raycast/utils";
 import { DEFAULT_SETTINGS as settings } from "../src/core/types";
 import {
   createAlarmFromFields,
@@ -19,7 +19,6 @@ import {
   updateStore,
   getDataDir,
 } from "../src/core/store";
-import { execFileSync } from "node:child_process";
 const send = vi.fn();
 const alarm = (title = "茶", at = Date.now()) =>
   createAlarmFromFields({
@@ -182,13 +181,13 @@ it("releases the session on HUD failure without losing alarms", async () => {
   expect(readRunnerLock()).toBeNull();
   expect(readStore().alarms[0].status).toBe("auto_snoozing");
 });
-it("passes UTF-8 titles as data to osascript", () => {
+it("passes UTF-8 titles as data through runAppleScript", async () => {
   const title = '测试 · "Tea"';
   expect(
-    execFileSync(
-      "/usr/bin/osascript",
-      scriptArgs("on run argv\nreturn item 1 of argv\nend run", title),
-      { encoding: "utf8" },
+    (
+      await runAppleScript("on run argv\nreturn item 1 of argv\nend run", [
+        title,
+      ])
     ).trim(),
   ).toBe(title);
 });

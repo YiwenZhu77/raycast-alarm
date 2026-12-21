@@ -14,7 +14,10 @@ import { showFailureToast } from "@raycast/utils";
 vi.mock("node:child_process", () => ({
   spawn: vi.fn(() => ({ on: vi.fn() })),
 }));
-vi.mock("@raycast/utils", () => ({ showFailureToast: vi.fn() }));
+vi.mock("@raycast/utils", () => ({
+  showFailureToast: vi.fn(),
+  runAppleScript: vi.fn(async () => ""),
+}));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const file = join(getDataDir(), "alarms.json");
 let root: ReturnType<typeof createRoot>;
@@ -37,22 +40,34 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 it("shows the load error only after render, deduplicates it, and recovers on retry", () => {
+  const previous = environment.entryPointName;
+  Object.assign(environment, { entryPointName: "manage-alarms" });
+  try {
+    writeFileSync(file, "{");
+    const { renders, latest } = mount();
+    expect(renders[0].isLoading).toBe(true);
+    expect(latest().error).toBeInstanceOf(Error);
+    expect(latest().isLoading).toBe(false);
+    expect(showFailureToast).toHaveBeenCalledOnce();
+    act(() => {
+      latest().refresh();
+    });
+    expect(showFailureToast).toHaveBeenCalledOnce();
+    rmSync(file);
+    act(() => {
+      latest().refresh();
+    });
+    expect(latest().error).toBeUndefined();
+    expect(latest().rows).toEqual([]);
+  } finally {
+    Object.assign(environment, { entryPointName: previous });
+  }
+});
+it("keeps load errors in state without toasts in the menu bar command", () => {
   writeFileSync(file, "{");
-  const { renders, latest } = mount();
-  expect(renders[0].isLoading).toBe(true);
+  const { latest } = mount();
   expect(latest().error).toBeInstanceOf(Error);
-  expect(latest().isLoading).toBe(false);
-  expect(showFailureToast).toHaveBeenCalledOnce();
-  act(() => {
-    latest().refresh();
-  });
-  expect(showFailureToast).toHaveBeenCalledOnce();
-  rmSync(file);
-  act(() => {
-    latest().refresh();
-  });
-  expect(latest().error).toBeUndefined();
-  expect(latest().rows).toEqual([]);
+  expect(showFailureToast).not.toHaveBeenCalled();
 });
 it("shows the claimed ringing batch while awaiting Swift, refreshes after external dismissal", async () => {
   updateStore(() => [
@@ -77,13 +92,13 @@ it("shows the claimed ringing batch while awaiting Swift, refreshes after extern
   expect(latest().rows[0].status).toBe("ringing");
   expect(latest().isLoading).toBe(true);
   await act(async () => {
-    const current = environment.commandName;
+    const current = environment.entryPointName;
     try {
-      Object.assign(environment, { commandName: "manage-alarms" });
+      Object.assign(environment, { entryPointName: "manage-alarms" });
       await changeAlarm(latest().rows[0], dismissAlarm);
       expect(launchCommand).not.toHaveBeenCalled();
     } finally {
-      Object.assign(environment, { commandName: current });
+      Object.assign(environment, { entryPointName: current });
     }
     latest().refresh();
   });

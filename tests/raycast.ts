@@ -5,7 +5,7 @@ const component = new Proxy(() => null, {
 export const environment = {
   supportPath: "unused",
   assetsPath: "/icons",
-  commandName: "menu-bar-alarms",
+  entryPointName: "menu-bar-alarms",
 };
 export const Action = component,
   ActionPanel = component,
