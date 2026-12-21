@@ -135,3 +135,41 @@ it("does not reset a snooze when the form supplies a resolved clock", () => {
   );
   expect(edited).toEqual({ ...a, title: "Tea!" });
 });
+it("preserves a one-time alarm date across toggle off and back on while still in the future", () => {
+  const mon = new Date(2026, 11, 21, 7, 0, 0);
+  const fri = new Date(2026, 11, 25, 8, 0, 0);
+  const a = state.createAlarmFromFields(
+    {
+      hour: 8,
+      minute: 0,
+      second: 0,
+      title: "Flight",
+      tags: [],
+      recurrence: { kind: "none" },
+      triggerAt: fri,
+    },
+    mon,
+  );
+  const off = state.toggleAlarm(a, mon);
+  expect(off.enabled).toBe(false);
+  expect(off.nextTriggerAt).toBeNull();
+  const onSameDay = state.toggleAlarm(off, new Date(2026, 11, 21, 7, 5, 0));
+  expect(onSameDay.enabled).toBe(true);
+  expect(onSameDay.nextTriggerAt).toBe(fri.toISOString());
+  const onAfterFri = state.toggleAlarm(off, new Date(2026, 11, 25, 9, 0, 0));
+  expect(onAfterFri.nextTriggerAt).toBe(
+    new Date(2026, 11, 26, 8, 0, 0).toISOString(),
+  );
+});
+it("preserves explicit date when editing a disabled one-time alarm", () => {
+  const mon = new Date(2026, 11, 21, 7, 0, 0);
+  const fri = new Date(2026, 11, 25, 8, 0, 0);
+  const off = state.toggleAlarm(alarm(), mon);
+  const edited = state.updateAlarmFromForm(
+    off,
+    { hour: 8, minute: 0, second: 0, triggerAt: fri, hasExplicitDate: true },
+    mon,
+  );
+  expect(edited.enabled).toBe(false);
+  expect(state.toggleAlarm(edited, mon).nextTriggerAt).toBe(fri.toISOString());
+});

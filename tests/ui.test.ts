@@ -205,3 +205,30 @@ it("renders a red ringing menu while Swift is pending", () => {
   });
   expect(menu.find((p) => p.title === "Dismiss")?.icon).toBe("BellDisabled");
 });
+
+it("offers Snooze in Manage Alarms only for ringing or snoozed alarms", () => {
+  const parsed = parseAlarmInput("Fri 8am Flight");
+  if (!parsed.ok) throw Error();
+  const scheduledAlarm = createAlarmFromParsed(parsed.value);
+  vi.mocked(useAlarms).mockReturnValue({
+    rows: [scheduledAlarm],
+    error: undefined,
+    isLoading: false,
+    refresh: vi.fn(),
+  });
+  const scheduledList = render(() =>
+    Manage({} as Parameters<typeof Manage>[0]),
+  )();
+  expect(scheduledList.some((p) => p.title === "Snooze")).toBe(false);
+
+  vi.mocked(useAlarms).mockReturnValue({
+    rows: [{ ...scheduledAlarm, status: "ringing" }],
+    error: undefined,
+    isLoading: false,
+    refresh: vi.fn(),
+  });
+  const ringingList = render(() =>
+    Manage({} as Parameters<typeof Manage>[0]),
+  )();
+  expect(ringingList.some((p) => p.title === "Snooze")).toBe(true);
+});

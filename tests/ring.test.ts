@@ -223,3 +223,20 @@ it("leaves a replacement session intact when a delayed HUD returns", async () =>
     ringingSessionId: "replacement",
   });
 });
+
+it("keeps a live runner lock when a concurrent refresh timestamp is 1 ms earlier", async () => {
+  updateStore(() => [alarm()]);
+  await triggerDueAlarms(
+    settings,
+    async () => {
+      const lock = readRunnerLock()!;
+      const slightlyEarlier = new Date(Date.parse(lock.startedAt) - 1);
+      reconcileAndCheckDue(settings, slightlyEarlier, send);
+      expect(readRunnerLock()?.sessionId).toBe(lock.sessionId);
+      return '{"action":"dismiss"}';
+    },
+    { send },
+  );
+  expect(readRunnerLock()).toBeNull();
+  expect(readStore().alarms[0].status).toBe("completed");
+});
