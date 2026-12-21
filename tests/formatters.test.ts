@@ -79,11 +79,11 @@ it.each([5, "unlimited"] as const)("formats reminder limit %s", (max) => {
   expect(f.formatRowAccessories(a, now).status).toBe(
     "Auto " + (max === 5 ? "2/5" : "2") + " · 14:30",
   );
-  expect(f.formatAlertPayload([a], settings, now).body).toContain(
-    max === 5 ? "Reminder 2 of 5" : "Reminder 2",
+  expect(f.formatAlertPayload([a], settings, now).badgeText).toContain(
+    max === 5 ? "REMINDER 2 OF 5" : "REMINDER 2",
   );
-  expect(f.formatAlertPayload([a], settings, now).body).not.toContain(
-    "unlimited",
+  expect(f.formatAlertPayload([a], settings, now).badgeText).not.toContain(
+    "UNLIMITED",
   );
 });
 it("distinguishes snoozes and recent misses", () => {
@@ -116,27 +116,24 @@ it("uses date labels for distant HUDs", () => {
     ).toBe("Alarm set · 14:30 " + label);
   }
 });
-it("separates alarm time from missed trigger and shares the sleep footer", () => {
+it("keeps the scheduled trigger separate from the original clock and avoids false sleep reports", () => {
   const a = { ...alarm(), title: "", tags: [], hour: 7 };
-  expect(f.formatAlertPayload([a], settings, now)).toEqual({
-    headline: "07:30",
+  expect(
+    f.formatAlertPayload([a], settings, new Date(2026, 11, 16, 14, 30, 9)),
+  ).toMatchObject({
     timeText: "07:30",
     titleText: "Alarm",
     badgeText: "ALARM",
     tags: [],
     lines: [],
-    title: "07:30",
-    body: "Return snoozes 5 min · Esc dismisses",
   });
   const late = new Date(2026, 11, 16, 15);
-  expect(f.formatAlertPayload([a], settings, late).body).toBe(
-    "Scheduled for 14:30 — your Mac was asleep",
-  );
-  expect(
-    f
-      .formatAlertPayload([a, a], settings, late)
-      .body.match(/your Mac was asleep/g),
-  ).toHaveLength(1);
+  expect(f.formatAlertPayload([a], settings, late).lines).toEqual([
+    "Scheduled for 14:30",
+  ]);
+  expect(f.formatAlertPayload([a, a], settings, late).lines).toEqual([
+    "07:30  Alarm · Scheduled for 14:30",
+  ]);
 });
 it("formats concise menu, form and action text", () => {
   const a = {

@@ -1,109 +1,52 @@
-<p align="center">
-  <img src="assets/extension-icon.png" alt="Alarm for Raycast" width="112" height="112" />
-</p>
+# Alarm
 
-<h1 align="center">Alarm for Raycast</h1>
+Set one-time or recurring alarms in English or Chinese. When an alarm rings, a floating glass panel appears without taking keyboard focus. Click **Snooze**, choose twice the snooze length, or click **Dismiss**. Clicking elsewhere leaves the alarm open.
 
-<p align="center">
-  <strong>The missing native macOS Alarm extension for Raycast.</strong><br/>
-  Horo-style one-line keyboard speed · Due-style bilingual NLP &amp; persistent Auto-Snooze · Native SwiftUI floating glass HUD · Zero-idle <code>launchd</code> backend.
-</p>
+<img src="media/hud-preview.png" alt="Alarm panel with snooze and dismiss buttons" width="360" />
 
-<p align="center">
-  <a href="#install">Install</a> ·
-  <a href="#bilingual-keyboard-syntax">Syntax</a> ·
-  <a href="#why-alarm-for-raycast">Features</a> ·
-  <a href="#中文简介">中文说明</a>
-</p>
+## Enable automatic ringing
 
-<p align="center">
-  <img src="docs/hud-preview.png" alt="Floating SwiftUI Glass Alarm HUD" width="360" />
-</p>
+Open **Raycast Settings → Extensions → Alarm** and enable **Alarm Menu Bar**. Keep Raycast running. You can hide the icon when there are no active alarms in the extension preferences.
 
----
+The menu bar requests a background refresh every 10 seconds. macOS may delay it, especially on battery. Alarms cannot wake a sleeping Mac or ring while Raycast is closed. At the next refresh, Alarm checks for overdue alarms. Occurrences more than 12 hours old are marked missed.
 
-## Why Alarm for Raycast?
+## Set an alarm
 
-Raycast's popular `Timers` extension has countdown timers and stopwatches, while macOS Clock lacks fast keyboard entry and persistent reminders. **Alarm for Raycast** bridges that gap:
+Run **Quick Alarm** and enter a time, an optional name, and any tags. Or type in **Manage Alarms** to see a preview alongside matching alarms. Start with `@` to put the Create row first.
 
-- **One-line keyboard entry (EN + 中文)**: Type `@14:30 design review #work`, `tomorrow 8am standup`, `1.5h tea`, or `明早7点半 起床 #日常` in **Quick Alarm** or right inside **Manage Alarms**.
-- **Unmissable native floating HUD**: A custom non-activating SwiftUI frosted-glass HUD floats cleanly above all Spaces and full-screen apps—it **never steals keyboard focus while you're typing** and **never vanishes on accidental outside clicks**, yet responds on the first click to **Snooze**, **+2× Snooze**, or **Dismiss**.
-- **Loud, real Apple Clock ringtones**: Defaults to macOS's built-in **Radar** ringtone at 100% target volume with a rising loop (`75% → 90% → 100%`), plus 11 other native macOS ringtones (`Radial`, `Alarm`, `Beacon`, `Reflection`, `Daybreak`, `Signal`, `Chimes`, `Bell Tower`, `Apex`, `Circuit`, `Uplift`) and classic system sound fallbacks.
-- **Due-inspired Auto-Snooze**: Ignore or miss an alert and it automatically re-rings on your configured cadence without ever disabling recurring alarms.
-- **Zero-idle `launchd` reliability**: A single user `LaunchAgent` wakes a standalone zero-dependency Node runner right on time—no always-on background daemon, and scheduled alarms still fire even when Raycast is closed.
-- **Smart Menu Bar**: Shows `14:30` when >60 min away, rounded-up minutes (`42m`) within an hour, `<1m` in the final minute, and a red ringing indicator with quick actions.
+| Example                                  | When it rings                  |
+| ---------------------------------------- | ------------------------------ |
+| `30m tea` or `半小时后 喝茶`             | In 30 minutes                  |
+| `@14:30 design review #work`             | At the next 14:30              |
+| `tomorrow 8am standup` or `明早8点 站会` | Tomorrow at 08:00              |
+| `明早7点半 起床 #日常`                   | Tomorrow at 07:30              |
+| `weekdays 7:30` or `工作日 7点半`        | Monday through Friday at 07:30 |
+| `every tue/thu 8am` or `每周二、四 8点`  | Tuesday and Thursday at 08:00  |
 
----
+Times without AM or PM use the 24-hour clock. If a time has already passed, it rolls over to tomorrow unless you specify `today` or `今天`.
 
-## Bilingual Keyboard Syntax
+## Manage alarms
 
-Use **Quick Alarm** for zero-UI creation, or type directly into **Manage Alarms** for live inline preview (`@` prioritizes Create; otherwise matching alarms stay first and `⌘↵` creates directly).
+The menu bar turns red while ringing. Use it to start a countdown, edit upcoming alarms, or respond to individual alarms. If several alarms ring together, the panel buttons apply to all remaining alarms. Dismiss or snooze one in **Manage Alarms** or the menu bar to remove just that alarm from the panel.
 
-| Input                                            | Parsed Result                    |
-| ------------------------------------------------ | -------------------------------- |
-| `@14:30 design review #work`                     | Next `14:30`, tagged `#work`     |
-| `30m`, `1.5h`, `1h15m tea`, `in 45 seconds`      | Relative countdown               |
-| `tomorrow 8am standup`, `friday 5pm demo`        | Explicit future day + time       |
-| `every tue/thu 8am`, `weekdays 7:30`             | Recurring schedule               |
-| `明早7点半 起床 #日常`                           | Tomorrow `07:30`, tagged `#日常` |
-| `半小时后 看实验`, `1小时20分钟后 汇报`          | Chinese relative countdown       |
-| `每天 8点 30分 吃药`, `每周一、三、五 9:00 站会` | Chinese recurring alarms         |
+| In Manage Alarms                                                          | Shortcut     |
+| ------------------------------------------------------------------------- | ------------ |
+| Create from the preview, edit an active alarm, or dismiss a ringing alarm | ↵            |
+| Create from the search text while an existing alarm is selected           | ⇧⌘↵          |
+| New alarm / Edit / Duplicate                                              | ⌘N / ⌘E / ⌘D |
+| Turn on or off / Snooze                                                   | ⌘T / ⌘S      |
+| Skip the next occurrence                                                  | ⇧⌘K          |
+| Preview sound in the form                                                 | ⇧⌘P          |
 
-> Bare times use a 24-hour clock (`8:30` = 08:30, `20:30` = 20:30). Past times roll over to tomorrow unless you explicitly say `today` / `今天`.
+## Preferences
 
-### Keyboard Shortcuts (`Manage Alarms`)
+- **Default Sound** and **Sound Volume** control the ringtone and target volume. Choose a different sound for each alarm in its form. Ringing starts at 75% of the target volume and rises to full strength.
+- **Ring Duration** controls how long the panel stays open. **Snooze Length** sets the first button. The second button doubles it.
+- **Auto-Snooze** rings again at full target volume if you leave the panel unanswered. Choose an interval and a retry limit, or select Unlimited. Once the limit is reached, the occurrence is marked missed. Recurring alarms keep their next scheduled occurrence.
+- **Menu Bar Display** offers Smart, Time, and Icon Only. Smart shows the time, then switches to minutes remaining within the last hour.
 
-| Action                                                       | Shortcut           |
-| ------------------------------------------------------------ | ------------------ |
-| Primary action (Dismiss ringing / Edit active / Turn On off) | `↵`                |
-| New / Edit / Duplicate alarm                                 | `⌘N` / `⌘E` / `⌘D` |
-| Toggle On/Off / Snooze submenu                               | `⌘T` / `⌘S`        |
-| Skip next recurring occurrence                               | `⇧⌘K`              |
-| Preview sound (in Alarm Form)                                | `⇧⌘P`              |
-| Delete alarm (with confirmation)                             | `⌃X`               |
+## 中文说明
 
----
+请在 **Raycast 设置 → Extensions → Alarm** 启用 **Alarm Menu Bar**，并保持 Raycast 运行。菜单栏每 10 秒请求一次后台刷新，实际响铃时间可能延后。Mac 睡眠或 Raycast 退出期间无法响铃。
 
-## Install
-
-Requires **macOS**, **Raycast**, **Node.js 22+**, and **Xcode Command Line Tools** (`swiftc`).
-
-```bash
-git clone https://github.com/YiwenZhu77/raycast-alarm.git
-cd raycast-alarm
-npm ci
-npm run dev
-```
-
-Once `built extension successfully` appears, press `Ctrl+C` and search Raycast for **Manage Alarms**, **Quick Alarm**, or **Alarm Menu Bar** (or use Raycast's **Import Extension** on this folder).
-
----
-
-## Architecture & Maintenance
-
-- **State**: Atomic cross-process locked JSON at `~/.config/raycast-alarm/alarms.json` (overridable via `RAYCAST_ALARM_DATA_DIR`).
-- **Scheduler**: Single user LaunchAgent `~/Library/LaunchAgents/com.raycast-alarm.scheduler.plist` (automatically removed when no alarms are active).
-- **Self-healing**: Built-in **Scheduler Health**, **Repair Scheduler**, and **Remove Scheduler** actions inside **Manage Alarms**.
-- **Testing**: `npm test` runs 171 Vitest unit & isolated integration tests without touching your real `~/Library/LaunchAgents`.
-
-```bash
-npm test          # 171 Vitest unit & integration tests
-npm run typecheck # TypeScript check
-npx eslint .      # Raycast ESLint rules
-npm run build     # Production Raycast build
-```
-
----
-
-## 中文简介
-
-**Alarm for Raycast** 填补了 Raycast `Timers` 扩展长期缺少真闹钟的空白：
-
-- **极速双语速输**：在 `Quick Alarm` 或 `Manage Alarms` 搜索框直接输入 `明早7点半 起床 #日常`、`30分钟后 看实验`、`每周一、三、五 9:00`、`@14:30 开会 #工作` 即可一行建好闹钟。
-- **防误触原生悬浮玻璃弹窗**：SwiftUI 原生磨砂玻璃 HUD，置顶显示且**不抢输入法焦点**——打字按空格/回车、鼠标点击桌面其他窗口都不会让闹钟消失，只有明确点击 **Snooze / +10 min / Dismiss** 才响应。
-- **响亮清晰的苹果原生铃声 + Auto-Snooze**：默认使用苹果时钟经典 `Radar` 铃声（100% 音量渐强），支持 12 款原生铃声；未响应自动进入 Due 式 Auto-Snooze，且周期闹钟漏响绝不会被误禁用。
-- **零常驻 `launchd` 调度**：无活跃闹钟零后台进程，Raycast 关闭也能准点响铃。
-
-## License
-
-[MIT](LICENSE)
+在 **Quick Alarm** 或 **Manage Alarms** 输入 `明早7点半 起床`、`30分钟后 喝茶` 或 `每周一、三、五 9点 站会`。多个闹钟一起响时，悬浮窗按钮会处理所有仍在响铃的闹钟。要单独关闭或稍后提醒，请在菜单栏或管理列表里操作。

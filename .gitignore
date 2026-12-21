@@ -2,4 +2,7 @@ node_modules/
 dist/
 raycast-env.d.ts
 .DS_Store
-assets/alarm-alert
+.build/
+.swiftpm/
+.raycast-swift-build/
+assets/compiled_raycast_swift/

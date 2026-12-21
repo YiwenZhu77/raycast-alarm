@@ -1,11 +1,12 @@
 import { Action, ActionPanel, Form, Icon, useNavigation } from "@raycast/api";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { useForm, FormValidation } from "@raycast/utils";
 import { parseAlarmInput } from "../core/parser";
 import {
   createAlarmFromParsed,
   updateAlarmFromForm,
 } from "../core/state-machine";
-import { computeNextOccurrence } from "../core/recurrence";
+import { resolveAlarmTime } from "../core/form";
 import { formatPreview, formatTime24 } from "../core/formatters";
 import {
   type Alarm,
@@ -13,74 +14,82 @@ import {
   type RecurrenceRule,
 } from "../core/types";
 import { SOUNDS } from "../core/sounds";
-import { previewSound, stopSoundPreview } from "../backend/scheduler";
+import { previewSound, stopSoundPreview } from "../backend/ring";
 import { changeAlarm, mutate, preferences, report } from "../lib/preferences";
 type Props = { alarm?: Alarm; query?: string; onSaved: () => void };
+type Fields = {
+  time: string;
+  title: string;
+  tags: string;
+  repeat: string;
+  days: string[];
+  sound: string;
+};
+function ruleFromTime(time: string): RecurrenceRule {
+  const parsed = parseAlarmInput(time);
+  return parsed.ok ? parsed.value.recurrence : { kind: "none" };
+}
 export function AlarmForm({ alarm, query, onSaved }: Props) {
   const { pop } = useNavigation();
-  const [time, setTime] = useState(
-    alarm
-      ? formatTime24(alarm) +
-          (alarm.second ? ":" + String(alarm.second).padStart(2, "0") : "")
-      : (query ?? ""),
-  );
-  const [kind, setKind] = useState<RecurrenceKind | undefined>(
-    alarm?.recurrence.kind,
-  );
-  const [days, setDays] = useState(alarm?.recurrence.daysOfWeek?.map(String));
-  const [sound, setSound] = useState(alarm?.sound ?? "");
+  const initialTime = alarm
+    ? formatTime24(alarm) +
+      (alarm.second ? ":" + String(alarm.second).padStart(2, "0") : "")
+    : (query ?? "");
+  const rule = alarm?.recurrence ?? ruleFromTime(initialTime);
+  const manualRule = useRef(false);
+  const { itemProps, values, handleSubmit, setValue } = useForm<Fields>({
+    initialValues: {
+      time: initialTime,
+      title: alarm?.title ?? "",
+      tags: alarm?.tags.join(" ") ?? "",
+      repeat: rule.kind,
+      days: rule.daysOfWeek?.map(String) ?? [],
+      sound: alarm?.sound ?? "",
+    },
+    validation: {
+      time: (value) => {
+        const parsed = parseAlarmInput(value ?? "");
+        return parsed.ok ? undefined : parsed.message;
+      },
+      repeat: FormValidation.Required,
+      days: (value): string | undefined =>
+        values.repeat === "weekly" && !value?.length
+          ? "Pick at least one day"
+          : undefined,
+    },
+    onSubmit: save,
+  });
+  const { time, repeat, days, sound } = values;
   const previousSound = useRef(sound);
-  const [touched, setTouched] = useState(false);
-  const parsed = parseAlarmInput(time);
-  const rule = parsed.ok
-    ? parsed.value.recurrence
-    : { kind: "none" as const, daysOfWeek: [] };
-  const repeat = kind ?? rule.kind;
-  const selected = days ?? rule.daysOfWeek?.map(String) ?? [];
-  const missingDays = repeat === "weekly" && !selected.length;
   const settings = preferences();
   useEffect(() => stopSoundPreview, []);
-  function resolve() {
-    const result = parseAlarmInput(time);
-    if (!result.ok) throw Error(result.message);
-    const p = result.value;
+  function resolve({ time, repeat, days }: Fields, now = new Date()) {
+    const parsed = parseAlarmInput(time, now);
+    if (!parsed.ok || (repeat === "weekly" && !days?.length)) return;
     const recurrence: RecurrenceRule =
       repeat === "weekly"
-        ? { kind: repeat, daysOfWeek: selected.map(Number) }
-        : { kind: repeat };
+        ? { kind: repeat, daysOfWeek: days.map(Number) }
+        : { kind: repeat as RecurrenceKind };
     const unchanged =
       alarm &&
-      time ===
-        formatTime24(alarm) +
-          (alarm.second ? ":" + String(alarm.second).padStart(2, "0") : "") &&
-      recurrence.kind === alarm.recurrence.kind &&
-      [...selected].sort().join() ===
-        [...(alarm.recurrence.daysOfWeek ?? [])].sort().join();
-    if (
-      unchanged &&
-      alarm.nextTriggerAt &&
-      Date.parse(alarm.nextTriggerAt) > Date.now()
-    )
-      p.triggerAt = new Date(alarm.nextTriggerAt);
-    else if (repeat !== "none")
-      p.triggerAt = computeNextOccurrence(
-        p.hour,
-        p.minute,
-        p.second,
-        recurrence,
-        new Date(+p.triggerAt - 1),
-      );
-    return { ...p, recurrence };
+      time === initialTime &&
+      repeat === alarm.recurrence.kind &&
+      (repeat !== "weekly" ||
+        [...days].sort().join() ===
+          [...(alarm.recurrence.daysOfWeek ?? [])].sort().join());
+    const triggerAt =
+      unchanged && alarm.nextTriggerAt && Date.parse(alarm.nextTriggerAt) > +now
+        ? new Date(alarm.nextTriggerAt)
+        : resolveAlarmTime(parsed.value, recurrence, now);
+    return { ...parsed.value, triggerAt, recurrence };
   }
-  const info =
-    parsed.ok && !missingDays ? formatPreview(resolve().triggerAt) : undefined;
-  async function save(values: { title: string; tags: string }) {
-    setTouched(true);
-    if (!parsed.ok || missingDays) return;
+  const preview = resolve(values);
+  async function save(values: Fields) {
     try {
-      const p = resolve();
+      const p = resolve(values);
+      if (!p) return false;
       const metadata = {
-        sound: sound || undefined,
+        sound: values.sound || undefined,
         title: values.title.trim() || p.title,
         tags: values.tags.trim()
           ? values.tags
@@ -98,7 +107,7 @@ export function AlarmForm({ alarm, query, onSaved }: Props) {
             second: p.second,
             recurrence: p.recurrence,
             triggerAt: p.triggerAt,
-            explicitDate: p.explicitDate,
+            hasExplicitDate: p.hasExplicitDate,
             isRelative: p.isRelative,
           }),
         );
@@ -110,7 +119,8 @@ export function AlarmForm({ alarm, query, onSaved }: Props) {
       onSaved();
       pop();
     } catch (e) {
-      await report(e);
+      await report(e, "Could Not Save Alarm");
+      return false;
     }
   }
   return (
@@ -121,7 +131,7 @@ export function AlarmForm({ alarm, query, onSaved }: Props) {
           <Action.SubmitForm
             icon={alarm ? Icon.Check : Icon.Alarm}
             title={alarm ? "Save Alarm" : "Create Alarm"}
-            onSubmit={save}
+            onSubmit={handleSubmit}
           />
           <Action
             title="Preview Sound"
@@ -135,34 +145,41 @@ export function AlarmForm({ alarm, query, onSaved }: Props) {
       }
     >
       <Form.TextField
-        id="time"
+        {...itemProps.time}
         title="Time"
         placeholder="7:30am, 30m, 明早7点"
-        value={time}
-        onChange={(v) => {
-          setTime(v);
-          if (v !== time) setTouched(true);
+        onChange={(value) => {
+          itemProps.time.onChange?.(value);
+          if (manualRule.current || value === time) return;
+          const next = ruleFromTime(value);
+          const rule = next.kind === "none" && alarm ? alarm.recurrence : next;
+          setValue("repeat", rule.kind);
+          setValue("days", rule.daysOfWeek?.map(String) ?? []);
         }}
-        error={touched && !parsed.ok ? parsed.message : undefined}
       />
-      {info && <Form.Description title="Next" text={info} />}
+      {preview && (
+        <Form.Description
+          title="Next"
+          text={formatPreview(preview.triggerAt)}
+        />
+      )}
       <Form.TextField
-        id="title"
+        {...itemProps.title}
         title="Name"
-        defaultValue={alarm?.title}
-        placeholder={parsed.ok ? parsed.value.title : "Optional"}
+        placeholder={preview?.title || "Optional"}
       />
       <Form.TextField
-        id="tags"
+        {...itemProps.tags}
         title="Tags"
-        defaultValue={alarm?.tags.join(" ")}
         placeholder="#work #Lab"
       />
       <Form.Dropdown
-        id="repeat"
+        {...itemProps.repeat}
         title="Repeat"
-        value={repeat}
-        onChange={(v) => setKind(v as RecurrenceKind)}
+        onChange={(value) => {
+          if (value !== repeat) manualRule.current = true;
+          itemProps.repeat.onChange?.(value);
+        }}
       >
         {Object.entries({
           none: "None",
@@ -176,11 +193,12 @@ export function AlarmForm({ alarm, query, onSaved }: Props) {
       </Form.Dropdown>
       {repeat === "weekly" && (
         <Form.TagPicker
-          id="days"
+          {...itemProps.days}
           title="Days"
-          value={selected}
-          error={missingDays ? "Pick at least one day" : undefined}
-          onChange={setDays}
+          onChange={(value) => {
+            if (value.join() !== days.join()) manualRule.current = true;
+            itemProps.days.onChange?.(value);
+          }}
         >
           {[
             "Monday",
@@ -200,13 +218,12 @@ export function AlarmForm({ alarm, query, onSaved }: Props) {
         </Form.TagPicker>
       )}
       <Form.Dropdown
-        id="sound"
+        {...itemProps.sound}
         title="Sound"
-        value={sound}
         onChange={(v) => {
           if (previousSound.current === v) return;
           previousSound.current = v;
-          setSound(v);
+          itemProps.sound.onChange?.(v);
           previewSound(v || settings.defaultSound, settings.soundVolume);
         }}
       >

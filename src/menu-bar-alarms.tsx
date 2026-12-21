@@ -6,6 +6,7 @@ import {
   MenuBarExtra as Menu,
   openExtensionPreferences,
 } from "@raycast/api";
+import { showAlarmHUD } from "swift:../swift/AlarmHUD";
 import { useAlarms } from "./lib/use-alarms";
 import {
   alarmTime,
@@ -30,13 +31,15 @@ import {
   report,
 } from "./lib/preferences";
 export default function Command() {
-  const { rows, refresh } = useAlarms();
+  const { rows, refresh, isLoading, error } = useAlarms(showAlarmHUD);
   const s = preferences();
   const next = scheduled(rows).slice(0, 5);
   const ringing = rows.filter((a) => a.status === "ringing");
   const missed = rows.filter((a) => a.lastMissedAt);
   const n = s.defaultSnoozeMinutes;
   if (
+    !isLoading &&
+    !error &&
     !next.length &&
     !ringing.length &&
     !missed.length &&
@@ -55,6 +58,7 @@ export default function Command() {
   };
   return (
     <Menu
+      isLoading={isLoading}
       icon={
         ringing.length
           ? { source: Icon.Bell, tintColor: Color.Red }
@@ -67,6 +71,13 @@ export default function Command() {
         ringing.length,
       )}
     >
+      {error && (
+        <Menu.Item
+          title="Retry Loading Alarms"
+          icon={Icon.ArrowClockwise}
+          onAction={refresh}
+        />
+      )}
       {ringing.map((a, i) => (
         <Menu.Section
           key={a.id}
@@ -102,6 +113,7 @@ export default function Command() {
             />
           ))}
           <Menu.Item
+            icon={Icon.Check}
             title="Clear All"
             onAction={click(() =>
               mutate((all) =>
@@ -124,7 +136,7 @@ export default function Command() {
       {!!next.length && (
         <Menu.Section title="Next">
           {next.map((a) => (
-            <Menu.Submenu key={a.id} title={formatNext(a)}>
+            <Menu.Submenu icon={Icon.Alarm} key={a.id} title={formatNext(a)}>
               {a.recurrence.kind !== "none" && (
                 <Menu.Item
                   icon={Icon.Forward}
@@ -133,10 +145,12 @@ export default function Command() {
                 />
               )}
               <Menu.Item
+                icon={Icon.Switch}
                 title="Turn Off"
                 onAction={click(() => changeAlarm(a, toggleAlarm))}
               />
               <Menu.Item
+                icon={Icon.Pencil}
                 title="Edit…"
                 onAction={click(() => openManage({ edit: a.id }))}
               />
@@ -145,10 +159,11 @@ export default function Command() {
         </Menu.Section>
       )}
       <Menu.Section>
-        <Menu.Submenu title="Quick Alarm">
+        <Menu.Submenu icon={Icon.Alarm} title="Quick Alarm">
           {[5, 15, 30, 60].map((m) => (
             <Menu.Item
               key={m}
+              icon={Icon.Clock}
               title={m === 60 ? "1 hour" : m + " min"}
               onAction={click(async () =>
                 showHUD(formatHudSuccess(await quickAdd(m + "m"))),

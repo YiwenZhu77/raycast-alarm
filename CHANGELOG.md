@@ -2,6 +2,7 @@
 
 ## [Initial Version] - {PR_MERGE_DATE}
 
-- Added **Quick Alarm** (`no-view`) and **Manage Alarms** (`view`) with bilingual English & Chinese natural-language and Horo-style one-line parsing (`@14:30`, `30m`, `1.5h`, `tomorrow 8am standup`, `明早7点半 起床 #日常`, `every tue/thu 8am`, `每周一、三、五 8点`).
-- Added **Alarm Menu Bar** (`menu-bar`) with Smart display mode (`14:30` when >60 min away, rounded-up minutes within 60 min, `<1m` in the final minute), live ringing badge, and quick countdown presets.
-- Added zero-idle macOS `launchd` scheduling with a standalone Node runner, rising Apple Clock ringtones (`Radar` default + 11 native ringtones & classic system fallbacks), Auto-Snooze retries, recurring schedule protection, and a non-activating floating SwiftUI glass HUD that stays on top without interrupting typing.
+- Create and edit one-time and recurring alarms in English or Chinese with Quick Alarm and Manage Alarms.
+- Enable Alarm Menu Bar for automatic ringing through Raycast’s 10-second background refresh, countdown presets, and a live ringing indicator.
+- Respond to alarms in a floating SwiftUI panel built with Raycast’s Swift tools. The panel keeps keyboard focus in your current app and updates as individual alarms are dismissed or snoozed.
+- Choose rising ringtones, snooze lengths, and automatic reminders for unanswered alarms.

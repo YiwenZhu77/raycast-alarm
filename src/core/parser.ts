@@ -11,7 +11,7 @@ export interface ParsedAlarm {
   isRelative: boolean;
   rolledOverToTomorrow: boolean;
   explicitCreate: boolean;
-  explicitDate?: boolean;
+  hasExplicitDate: boolean;
 }
 
 export type ParseResult =
@@ -228,7 +228,7 @@ export function parseAlarmInput(input: string, now = new Date()): ParseResult {
       isRelative: !!durations.length,
       rolledOverToTomorrow,
       explicitCreate,
-      explicitDate: !!date || /明早|今晚/.test(times[0]?.[1] ?? ""),
+      hasExplicitDate: !!date || /明早|今晚/.test(times[0]?.[1] ?? ""),
     },
   };
 }

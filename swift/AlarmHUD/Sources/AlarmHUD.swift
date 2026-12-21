@@ -1,19 +1,27 @@
 import AppKit
+import AVFoundation
+import RaycastSwiftMacros
 import SwiftUI
-// Select the property wrapper on SDKs that also declare a State macro.
+
 private typealias ViewState = SwiftUI.State<Bool>
 
 private struct Payload: Decodable {
-    let timeText, titleText, badgeText: String
-    let tags, lines: [String]
     let snoozeMinutes, secondSnoozeMinutes: Int
     let timeoutSeconds: Double
-    let iconPath: String
+    let iconPath, soundPath, stateFilePath, sessionId: String
+    let targetVolume: Float
+    let autoSnoozeCount: Int
+    let items: [BatchItem]?
 }
 
 private struct Response: Encodable {
     let action: String
     var minutes: Int?
+}
+
+@MainActor private final class AlarmModel: ObservableObject {
+    @Published var display: Display
+    init(_ display: Display) { self.display = display }
 }
 
 private let coral = Color(red: 1, green: 122/255, blue: 69/255)
@@ -56,7 +64,7 @@ private struct Pill: ButtonStyle {
 private struct Card: View {
     let payload: Payload
     let icon: NSImage
-    let preview: Bool
+    @ObservedObject var model: AlarmModel
     let finish: (Response) -> Void
     @ViewState private var pulse = false
     @ViewState private var elapsed = false
@@ -81,23 +89,23 @@ private struct Card: View {
                         .scaleEffect(pulse ? 1.12 : 1))
                     .shadow(color: coral.opacity(0.22), radius: 10)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: payload.badgeText)
+                    Text(verbatim: model.display.badgeText)
                         .font(.system(size: 11, weight: .semibold)).tracking(0.8).foregroundStyle(coral)
-                    Text(verbatim: payload.timeText)
+                    Text(verbatim: model.display.timeText)
                         .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
                         .foregroundStyle(ivory)
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text(verbatim: payload.titleText)
+                Text(verbatim: model.display.titleText)
                     .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).lineLimit(2)
-                if !payload.lines.isEmpty {
-                    Text(verbatim: payload.lines.joined(separator: "\n"))
+                if !model.display.lines.isEmpty {
+                    Text(verbatim: model.display.lines.joined(separator: "\n"))
                         .font(.system(size: 13)).foregroundStyle(ivory.opacity(0.72)).lineLimit(6)
                 }
-                if !payload.tags.isEmpty {
+                if !model.display.tags.isEmpty {
                     HStack(spacing: 6) {
-                        ForEach(Array(payload.tags.prefix(4).enumerated()), id: \.offset) { _, tag in
+                        ForEach(Array(model.display.tags.prefix(4).enumerated()), id: \.offset) { _, tag in
                             Text(verbatim: tag).lineLimit(1)
                                 .font(.system(size: 11.5, weight: .medium)).foregroundStyle(ivory.opacity(0.80))
                                 .padding(.horizontal, 9).padding(.vertical, 4)
@@ -121,7 +129,7 @@ private struct Card: View {
         .frame(width: 360, alignment: .leading)
         .background {
             ZStack {
-                if preview { Color.black } else { Glass() }
+                Glass()
                 LinearGradient(colors: [
                     Color(red: 27/255, green: 30/255, blue: 59/255).opacity(0.88),
                     Color(red: 17/255, green: 19/255, blue: 38/255).opacity(0.94)
@@ -139,10 +147,9 @@ private struct Card: View {
         }
         .clipShape(shape)
         .overlay(shape.strokeBorder(.white.opacity(0.14), lineWidth: 1))
-        .scaleEffect(preview || visible || reduceMotion ? 1 : 0.95)
-        .opacity(preview || visible ? 1 : 0)
+        .scaleEffect(visible || reduceMotion ? 1 : 0.95)
+        .opacity(visible ? 1 : 0)
         .onAppear {
-            guard !preview else { return }
             withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) { visible = true }
             if !reduceMotion {
                 withAnimation(.easeInOut(duration: 1.15).repeatForever()) { pulse = true }
@@ -159,84 +166,125 @@ private final class AlarmPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-@main
-private enum AlarmAlert {
-    @MainActor static func main() throws {
-        let args = CommandLine.arguments
-        func path(_ flag: String) -> URL? {
-            guard let i = args.firstIndex(of: flag), i+1 < args.count else { return nil }
-            return URL(fileURLWithPath: args[i+1])
-        }
-        let data = try path("--payload").map { try Data(contentsOf: $0) } ??
-            FileHandle.standardInput.readDataToEndOfFile()
-        let p = try JSONDecoder().decode(Payload.self, from: data)
-        let app = NSApplication.shared
-        app.setActivationPolicy(.accessory)
-        let icon = NSImage(contentsOfFile: p.iconPath) ?? NSImage(systemSymbolName: "alarm.fill", accessibilityDescription: nil)!
-        if let output = path("--screenshot") {
-            let renderer = ImageRenderer(content: Card(payload: p, icon: icon, preview: true) { _ in })
-            renderer.scale = 2
-            guard let image = renderer.cgImage,
-                  let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
-            else { exit(1) }
-            try png.write(to: output)
-            return
-        }
+private final class Ringtone: NSObject, AVAudioPlayerDelegate {
+    private let player: AVAudioPlayer
+    private let target: Float
+    private let ramp: [Float] = [0.75, 0.9, 1]
+    private var round: Int
+    private var replay: Timer?
 
-        let panel = AlarmPanel(
-            contentRect: .zero,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        panel.isFloatingPanel = true
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.hidesOnDeactivate = false
-        panel.becomesKeyOnlyIfNeeded = true
-        panel.appearance = NSAppearance(named: .darkAqua)
-
-        var finished = false
-        func finish(_ response: Response) {
-            guard !finished else { return }
-            finished = true
-            panel.orderOut(nil)
-            if let data = try? JSONEncoder().encode(response) {
-                FileHandle.standardOutput.write(data + Data([10]))
-            }
-            exit(0)
-        }
-
-        let host = FirstClickHostingView(rootView: Card(payload: p, icon: icon, preview: false, finish: finish))
-        let size = host.fittingSize
-        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
-        let area = screen.visibleFrame
-        panel.setFrame(
-            NSRect(
-                x: area.midX - size.width/2,
-                y: max(area.minY, area.maxY - area.height * 0.16 - size.height),
-                width: size.width,
-                height: size.height
-            ),
-            display: false
-        )
-        panel.contentView = host
-
-        let signals = [SIGINT, SIGTERM].map { sig in
-            signal(sig, SIG_IGN)
-            let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
-            source.setEventHandler { panel.orderOut(nil); exit(0) }
-            source.resume()
-            return source
-        }
-        app.finishLaunching()
-        panel.orderFrontRegardless()
-        DispatchQueue.main.asyncAfter(deadline: .now() + p.timeoutSeconds) {
-            finish(Response(action: "timeout"))
-        }
-        withExtendedLifetime(signals) { app.run() }
+    init(_ payload: Payload) throws {
+        player = try AVAudioPlayer(contentsOf: URL(fileURLWithPath: payload.soundPath))
+        round = payload.autoSnoozeCount > 0 ? 2 : 0
+        target = payload.targetVolume
+        super.init()
+        player.delegate = self
     }
+
+    func play() {
+        player.currentTime = 0
+        player.volume = target * ramp[round]
+        player.play()
+        round = min(round + 1, ramp.count - 1)
+    }
+
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        replay = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: false) { [weak self] _ in
+            self?.play()
+        }
+    }
+
+    func stop() {
+        player.delegate = nil
+        replay?.invalidate()
+        player.stop()
+    }
+}
+
+@raycast func showAlarmHUD(payloadJson: String) -> String {
+    // The synchronous Raycast proxy runs on the main thread of its own executable.
+    MainActor.assumeIsolated {
+        do {
+            let data = Data(payloadJson.utf8)
+            let payload = try JSONDecoder().decode(Payload.self, from: data)
+            let display = try JSONDecoder().decode(Display.self, from: data)
+            let response = present(payload, display)
+            return String(decoding: try JSONEncoder().encode(response), as: UTF8.self)
+        } catch {
+            return #"{"action":"error"}"#
+        }
+    }
+}
+
+@MainActor private func present(_ payload: Payload, _ display: Display) -> Response {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.prohibited)
+    let panel = AlarmPanel(
+        contentRect: .zero,
+        styleMask: [.borderless, .nonactivatingPanel],
+        backing: .buffered, defer: false
+    )
+    panel.isFloatingPanel = true
+    panel.level = .statusBar
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = true
+    panel.hidesOnDeactivate = false
+    panel.becomesKeyOnlyIfNeeded = true
+    panel.appearance = NSAppearance(named: .darkAqua)
+
+    let audio = try? Ringtone(payload)
+    var result: Response?
+    func finish(_ response: Response) {
+        guard result == nil else { return }
+        result = response
+        audio?.stop()
+        panel.orderOut(nil)
+        app.stop(nil)
+        // A timer can stop the application while AppKit is waiting for its next event.
+        if let wake = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
+                                        timestamp: 0, windowNumber: 0, context: nil,
+                                        subtype: 0, data1: 0, data2: 0) {
+            app.postEvent(wake, atStart: true)
+        }
+    }
+    let model = AlarmModel(display)
+    let icon = NSImage(contentsOfFile: payload.iconPath) ?? NSImage(named: NSImage.applicationIconName)!
+    let host = FirstClickHostingView(rootView: Card(payload: payload, icon: icon, model: model, finish: finish))
+    let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+    guard let area = screen?.visibleFrame else { return Response(action: "error") }
+    func resize() {
+        let size = host.fittingSize
+        panel.setFrame(NSRect(x: area.midX - size.width / 2,
+                              y: max(area.minY, area.maxY - area.height * 0.16 - size.height),
+                              width: size.width, height: size.height), display: true)
+    }
+    resize()
+    panel.contentView = host
+    app.finishLaunching()
+    panel.orderFrontRegardless()
+    audio?.play()
+
+    let stateURL = URL(fileURLWithPath: payload.stateFilePath)
+    let poll = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { _ in
+        MainActor.assumeIsolated {
+            guard let data = try? Data(contentsOf: stateURL),
+                  let state = try? JSONDecoder().decode(AlarmState.self, from: data) else { return }
+            let active = state.activeIDs(in: payload.sessionId)
+            guard !active.isEmpty else { return finish(Response(action: "external")) }
+            if let next = BatchItem.display(for: payload.items ?? [], active: active), next != model.display {
+                model.display = next
+                DispatchQueue.main.async { resize() }
+            }
+        }
+    }
+    let timeout = Timer.scheduledTimer(withTimeInterval: payload.timeoutSeconds, repeats: false) { _ in
+        MainActor.assumeIsolated { finish(Response(action: "timeout")) }
+    }
+    app.run()
+    poll.invalidate()
+    timeout.invalidate()
+    panel.contentView = nil
+    return result ?? Response(action: "error")
 }

@@ -35,18 +35,11 @@ import {
 import type { Alarm } from "./core/types";
 import {
   changeAlarm,
-  initialize,
-  scheduleOptions,
   mutate,
   preferences,
   quickAdd,
   report,
 } from "./lib/preferences";
-import {
-  getHealthStatus,
-  syncSchedule,
-  uninstallScheduler,
-} from "./backend/scheduler";
 import { formatRecurrenceShort } from "./core/recurrence";
 import { useAlarms } from "./lib/use-alarms";
 const common = Keyboard.Shortcut.Common;
@@ -71,7 +64,7 @@ export default function Command({
 }: LaunchProps<{
   launchContext: { edit?: string; newAlarm?: boolean; query?: string };
 }>) {
-  const { rows, refresh } = useAlarms();
+  const { rows, refresh, error, isLoading } = useAlarms();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const { push } = useNavigation();
@@ -79,7 +72,7 @@ export default function Command({
 
   const opened = useRef(false);
   useEffect(() => {
-    if (opened.current) return;
+    if (opened.current || isLoading || error) return;
     opened.current = true;
     if (launchContext?.newAlarm || launchContext?.edit) {
       const alarm = rows.find((a) => a.id === launchContext.edit);
@@ -95,11 +88,11 @@ export default function Command({
         />,
       );
     }
-  }, []);
+  }, [isLoading, error, rows, launchContext, push, refresh]);
   useEffect(() => {
     const timer = setInterval(refresh, 2000);
     return () => clearInterval(timer);
-  }, []);
+  }, [refresh]);
   const now = new Date();
   const filtered = rows.filter(
     (a) =>
@@ -134,47 +127,6 @@ export default function Command({
       shortcut={common.New}
       target={<AlarmForm query={query} onSaved={refresh} />}
     />
-  );
-  const tools = (
-    <ActionPanel.Section title="Scheduler">
-      <Action
-        title="Scheduler Health"
-        icon={Icon.Heartbeat}
-        onAction={() => showToast({ title: getHealthStatus() })}
-      />
-      <Action
-        title="Repair Scheduler"
-        icon={Icon.Hammer}
-        onAction={() =>
-          run(() => {
-            initialize();
-            syncSchedule(scheduleOptions);
-            return showToast({ title: getHealthStatus() });
-          })
-        }
-      />
-      <Action
-        title="Remove Scheduler"
-        icon={Icon.Trash}
-        style={Action.Style.Destructive}
-        onAction={() =>
-          run(async () => {
-            if (
-              await confirmAlert({
-                title: "Remove Background Scheduler?",
-                message: "Alarms won't ring until you run Repair Scheduler.",
-                icon: Icon.Trash,
-                primaryAction: {
-                  title: "Remove",
-                  style: Alert.ActionStyle.Destructive,
-                },
-              })
-            )
-              uninstallScheduler();
-          })
-        }
-      />
-    </ActionPanel.Section>
   );
   function actions(a: Alarm) {
     const change = (fn: (current: Alarm) => Alarm | null) =>
@@ -216,7 +168,8 @@ export default function Command({
             <ActionPanel.Submenu
               title="Snooze"
               icon={Icon.Clock}
-              shortcut={common.Save}
+              // eslint-disable-next-line @raycast/prefer-common-shortcut -- Snooze is not the Save action.
+              shortcut={{ modifiers: ["cmd"], key: "s" }}
             >
               {[
                 settings.defaultSnoozeMinutes,
@@ -224,6 +177,7 @@ export default function Command({
               ].map((m) => (
                 <Action
                   key={m}
+                  icon={Icon.Clock}
                   title={"Snooze " + m + " min"}
                   onAction={() => change((x) => snoozeAlarm(x, m))}
                 />
@@ -277,9 +231,9 @@ export default function Command({
           {newAction}
           {parsed.ok && (
             <Action
-              icon={Icon.PlusCircle}
+              icon={Icon.Alarm}
               title={`Create "${[formatTime24(parsed.value), parsed.value.title].filter(Boolean).join(" ")}"`}
-              shortcut={{ modifiers: ["cmd"], key: "return" }}
+              shortcut={{ modifiers: ["cmd", "shift"], key: "return" }}
               onAction={create}
             />
           )}
@@ -306,7 +260,6 @@ export default function Command({
             }}
           />
         </ActionPanel.Section>
-        {tools}
       </ActionPanel>
     );
   }
@@ -368,11 +321,7 @@ export default function Command({
         ]}
         actions={
           <ActionPanel>
-            <Action
-              title="Create Alarm"
-              onAction={create}
-              shortcut={{ modifiers: ["cmd"], key: "return" }}
-            />
+            <Action icon={Icon.Alarm} title="Create Alarm" onAction={create} />
             {newAction}
           </ActionPanel>
         }
@@ -383,8 +332,28 @@ export default function Command({
     !parsed.ok && !["empty", "no_time"].includes(parsed.code) && !groups.length
       ? parsed.message
       : null;
+  if (error && !rows.length)
+    return (
+      <List>
+        <List.EmptyView
+          icon={Icon.ExclamationMark}
+          title="Could Not Load Alarms"
+          description={error.message}
+          actions={
+            <ActionPanel>
+              <Action
+                icon={Icon.ArrowClockwise}
+                title="Retry"
+                onAction={refresh}
+              />
+            </ActionPanel>
+          }
+        />
+      </List>
+    );
   return (
     <List
+      isLoading={isLoading}
       filtering={false}
       searchText={query}
       onSearchTextChange={setQuery}
@@ -428,7 +397,7 @@ export default function Command({
           actions={<ActionPanel>{newAction}</ActionPanel>}
         />
       )}
-      {!groups.length && !preview && !hint && (
+      {!isLoading && !groups.length && !preview && !hint && (
         <List.EmptyView
           icon="extension-icon.png"
           title={
@@ -437,12 +406,7 @@ export default function Command({
           description={
             'Type above — "7:30am standup", "30m tea", "明早7点 #日常"'
           }
-          actions={
-            <ActionPanel>
-              {newAction}
-              {tools}
-            </ActionPanel>
-          }
+          actions={<ActionPanel>{newAction}</ActionPanel>}
         />
       )}
     </List>

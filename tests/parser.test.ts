@@ -154,7 +154,27 @@ it("keeps the requested clock through New York spring forward", async () => {
   }
 });
 it("distinguishes explicit date changes from titles in the form", () => {
-  expect(parse("tomorrow 8am").explicitDate).toBe(true);
-  expect(parse("8am money").explicitDate).toBe(false);
+  expect(parse("tomorrow 8am").hasExplicitDate).toBe(true);
+  expect(parse("8am money").hasExplicitDate).toBe(false);
   expect(parse("every MON AND WED 9am").recurrence.daysOfWeek).toEqual([1, 3]);
 });
+
+it.each([
+  "today 5pm",
+  "tomorrow 8am",
+  "今天18点",
+  "明天8点",
+  "后天8点",
+  "周三8点",
+  "next friday 8am",
+  "明早8点",
+  "今晚8点",
+])("preserves the explicit start date in %s", (input) => {
+  expect(parse(input).hasExplicitDate).toBe(true);
+});
+it.each(["8am", "every fri 8am", "每周五8点", "30m"])(
+  "allows a repeat override to start now for %s",
+  (input) => {
+    expect(parse(input).hasExplicitDate).toBe(false);
+  },
+);

@@ -26,7 +26,7 @@ export interface Alarm {
   second: number;
   recurrence: RecurrenceRule;
   nextTriggerAt: string | null;
-  /** Identifies one occurrence across UI and runner transactions. */
+  /** Identifies one occurrence across UI and ringing transactions. */
   triggerToken: string | null;
   /** Original occurrence skipped by the user. */
   skippedUntil?: string | null;
@@ -80,11 +80,6 @@ export interface RunnerLock {
   pid: number;
   sessionId: string;
   startedAt: string;
+  timeoutSeconds?: number;
   alarmIds: string[];
-}
-export interface StopSignal {
-  sessionId: string;
-  dismissIds: string[];
-  snoozeIds: string[];
-  requestedAt: string;
 }

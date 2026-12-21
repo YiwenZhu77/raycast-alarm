@@ -3,8 +3,6 @@ import {
   getPreferenceValues,
   launchCommand,
   LaunchType,
-  showToast,
-  Toast,
 } from "@raycast/api";
 import {
   DEFAULT_SETTINGS as defaults,
@@ -12,19 +10,16 @@ import {
   type Alarm,
   type AlarmSettings,
 } from "../core/types";
-import { updateStore, writeSettings } from "../core/store";
-import {
-  ensureScheduleHealthy,
-  stopRingingAlarms,
-  syncSchedule,
-} from "../backend/scheduler";
-
+import { setDataDir, updateStore } from "../core/store";
+import { showFailureToast } from "@raycast/utils";
 import { SOUNDS } from "../core/sounds";
-import { recover } from "../backend/runner";
+
 import { parseAlarmInput } from "../core/parser";
 import { createAlarmFromParsed } from "../core/state-machine";
+setDataDir(environment.supportPath);
+
 export function preferences(): AlarmSettings {
-  const p = getPreferenceValues<Record<string, string | boolean>>();
+  const p = getPreferenceValues<Preferences>();
   const number = (key: keyof AlarmSettings, values: number[]) =>
     values.includes(Number(p[key])) ? Number(p[key]) : Number(defaults[key]);
   const mode = p.menuBarDisplayMode;
@@ -50,48 +45,15 @@ export function preferences(): AlarmSettings {
     hideMenuBarWhenEmpty: p.hideMenuBarWhenEmpty === true,
   };
 }
-export function initialize() {
-  const settings = preferences();
-  writeSettings(settings);
-  return loadAlarms();
-}
-export const scheduleOptions = {
-  caller: "raycast" as const,
-  assetsPath: environment.assetsPath,
-};
-export function loadAlarms() {
-  const rows = recover();
-  ensureScheduleHealthy(scheduleOptions);
-  return rows;
-}
 export async function mutate(change: (rows: Alarm[]) => Alarm[]) {
-  const before: Alarm[] = [];
-  recover();
-  const data = updateStore((rows) => {
-    before.push(...rows.filter((a) => a.status === "ringing"));
+  let ringing = false;
+  updateStore((rows) => {
+    ringing = rows.some((a) => a.status === "ringing");
     return change(rows);
   });
-  const stopped = before.filter(
-    (a) =>
-      !data.alarms.some(
-        (x) => x.id === a.id && x.ringingSessionId === a.ringingSessionId,
-      ),
-  );
-  const snoozed = stopped.filter((a) =>
-    data.alarms.some((x) => x.id === a.id && x.status === "snoozed"),
-  );
-  if (stopped.length)
-    stopRingingAlarms(
-      stopped.filter((a) => !snoozed.includes(a)).map((a) => a.id),
-      snoozed.map((a) => a.id),
-    );
-  try {
-    syncSchedule(scheduleOptions);
-  } catch (e) {
-    throw Error(
-      "Changes saved, scheduling failed. Use Repair Scheduler. " + String(e),
-    );
-  } finally {
+  // A running HUD observes the store directly. Relaunching its command could interrupt it.
+  if (environment.commandName !== "menu-bar-alarms" && !ringing) {
+    // The menu bar may be disabled. The alarm is already safely stored.
     await launchCommand({
       name: "menu-bar-alarms",
       type: LaunchType.Background,
@@ -120,11 +82,11 @@ export async function quickAdd(input: string) {
   await mutate((rows) => [...rows, createAlarmFromParsed(parsed.value)]);
   return parsed.value;
 }
-export async function report(error: unknown) {
-  await showToast({
-    style: Toast.Style.Failure,
-    title: error instanceof Error ? error.message : String(error),
-  });
+export async function report(
+  error: unknown,
+  title = "Could Not Update Alarms",
+) {
+  await showFailureToast(error, { title });
 }
 export function openManage(
   context: { edit?: string; newAlarm?: boolean; query?: string } = {},

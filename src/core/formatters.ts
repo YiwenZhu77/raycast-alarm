@@ -169,64 +169,46 @@ export function formatAlertPayload(
   s: AlarmSettings,
   now = new Date(),
 ) {
-  const late = (a: Alarm) => +now - Date.parse(a.nextTriggerAt!) > 5000;
-  const title = (a: Alarm) =>
-    [formatTime24(a), a.title.trim()].filter(Boolean).join("  ");
-  const detail = (a: Alarm) =>
-    [
-      a.tags.map((t) => "#" + t).join(" "),
+  // Background refresh has a 10-second cadence. A delayed launch does not prove sleep.
+  const items = rows.map((a) => {
+    const delayed = +now - Date.parse(a.nextTriggerAt!) > 60000;
+    const timeText = formatTime24(a);
+    const titleText = a.title.trim() || "Alarm";
+    const tags = [
+      ...a.tags.map((t) => "#" + t),
       formatRecurrenceShort(a.recurrence),
-      a.autoSnoozeCount
-        ? formatSnoozeReminderLine(
-            a.autoSnoozeCount,
-            a.autoSnoozeMaxCount ?? s.autoSnoozeMaxCount,
-          )
-        : "",
-      late(a)
-        ? "Scheduled for " +
-          alarmTime(a) +
-          (rows.length === 1 ? " — your Mac was asleep" : "")
-        : "",
-    ]
-      .filter(Boolean)
-      .join(" · ");
-  const first = rows[0];
-  const multi = rows.length > 1;
-  const headline = multi ? rows.length + " alarms" : title(first);
-  const asleep = rows.some(late);
-  const lines = multi
-    ? rows.map((a) => [title(a), detail(a)].filter(Boolean).join(" · "))
-    : [];
-  const reminder = formatSnoozeReminderLine(
-    first.autoSnoozeCount,
-    first.autoSnoozeMaxCount ?? s.autoSnoozeMaxCount,
-  );
+    ].filter(Boolean);
+    const reminder = a.autoSnoozeCount
+      ? formatSnoozeReminderLine(
+          a.autoSnoozeCount,
+          a.autoSnoozeMaxCount ?? s.autoSnoozeMaxCount,
+        )
+      : "";
+    const lines = delayed ? ["Scheduled for " + alarmTime(a)] : [];
+    return {
+      id: a.id,
+      display: {
+        timeText,
+        titleText,
+        badgeText: reminder.toUpperCase() || "ALARM",
+        tags,
+        lines,
+      },
+      line: [timeText + "  " + titleText, tags.join(" "), reminder, ...lines]
+        .filter(Boolean)
+        .join(" · "),
+    };
+  });
+  const first = items[0].display;
   return {
-    title: headline,
-    headline,
-    body: multi
-      ? lines.join("\n") + (asleep ? "\n\nyour Mac was asleep" : "")
-      : detail(first) ||
-        "Return snoozes " + s.defaultSnoozeMinutes + " min · Esc dismisses",
-    timeText: formatTime24(first),
-    titleText: first.title.trim() || "Alarm",
-    badgeText: multi
-      ? headline.toUpperCase()
-      : asleep
-        ? "MISSED WHILE ASLEEP"
-        : first.autoSnoozeCount
-          ? reminder.toUpperCase()
-          : "ALARM",
-    tags: [
-      ...first.tags.map((t) => "#" + t),
-      formatRecurrenceShort(first.recurrence),
-    ].filter(Boolean),
-    lines: [
-      ...lines.slice(1),
-      ...(asleep
-        ? [multi ? "Your Mac was asleep" : "Scheduled for " + alarmTime(first)]
-        : []),
-    ],
+    ...first,
+    ...(items.length > 1
+      ? {
+          badgeText: items.length + " ALARMS",
+          lines: items.slice(1).map((item) => item.line),
+        }
+      : {}),
+    items,
   };
 }
 export function formatSnoozeProgress(count: number, max: number | "unlimited") {

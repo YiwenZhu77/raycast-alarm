@@ -1,9 +1,9 @@
 {
   "$schema": "https://www.raycast.com/schemas/extension.json",
-  "name": "raycast-alarm",
+  "name": "alarm",
   "title": "Alarm",
   "icon": "extension-icon.png",
-  "description": "Schedule bilingual alarms with recurring reminders and automatic snooze",
+  "description": "Create bilingual English & Chinese alarms, recurring schedules, and persistent Auto-Snooze reminders with a floating glass HUD and smart menu bar.",
   "platforms": [
     "macOS"
   ],
@@ -26,7 +26,8 @@
       "title": "Manage Alarms",
       "mode": "view",
       "description": "Search, create and edit alarms",
-      "icon": "extension-icon.png"
+      "icon": "extension-icon.png",
+      "subtitle": "Alarm"
     },
     {
       "name": "quick-alarm",
@@ -41,15 +42,17 @@
           "required": true,
           "placeholder": "30m tea · 7:30am standup · 明早7点"
         }
-      ]
+      ],
+      "subtitle": "Alarm"
     },
     {
       "name": "menu-bar-alarms",
       "title": "Alarm Menu Bar",
       "mode": "menu-bar",
-      "description": "See the next alarm and respond to reminders",
+      "description": "Enable this command for automatic background ringing and quick access to upcoming alarms.",
       "icon": "extension-icon.png",
-      "interval": "1m"
+      "interval": "10s",
+      "subtitle": "Alarm"
     }
   ],
   "preferences": [
@@ -255,7 +258,7 @@
     {
       "name": "defaultSnoozeMinutes",
       "title": "Snooze Length",
-      "description": "Return in the alert snoozes for this long; the second button doubles it.",
+      "description": "The first Snooze button uses this length. The second doubles it.",
       "required": false,
       "default": "5",
       "type": "dropdown",
@@ -312,12 +315,7 @@
     "lint": "ray lint",
     "fix-lint": "ray lint --fix",
     "build": "ray build -e dist",
-    "dev": "ray develop",
-    "runner": "npm run native && esbuild src/backend/runner.ts --bundle --platform=node --format=esm --target=node22 --footer:js=\"await main();\" --outfile=assets/alarm-runner.mjs",
-    "pretest": "npm run runner",
-    "predev": "npm run runner",
-    "prebuild": "npm run runner",
-    "native": "cp native/AlarmAlert.swift assets/AlarmAlert.swift && swiftc -O -parse-as-library -framework AppKit -framework SwiftUI native/AlarmAlert.swift -o assets/alarm-alert"
+    "dev": "ray develop"
   },
   "dependencies": {
     "@raycast/api": "^2.18.0",
@@ -328,9 +326,11 @@
     "@raycast/eslint-config": "^2.2.0",
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
-    "esbuild": "^0.28.2",
+    "@types/react-dom": "^19.3.0",
     "eslint": "^9.39.5",
+    "happy-dom": "^21.0.4",
     "prettier": "^3.10.3",
+    "react-dom": "^19.3.1",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
   },

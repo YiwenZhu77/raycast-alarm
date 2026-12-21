@@ -1,12 +1,11 @@
 import { LaunchProps, showHUD, showToast, Toast } from "@raycast/api";
 import { truncate, formatHudSuccess } from "./core/formatters";
 import { parseAlarmInput } from "./core/parser";
-import { initialize, openManage, quickAdd, report } from "./lib/preferences";
+import { openManage, quickAdd, report } from "./lib/preferences";
 export default async function Command({
   arguments: { query },
-}: LaunchProps<{ arguments: { query: string } }>) {
+}: LaunchProps<{ arguments: Arguments.QuickAlarm }>) {
   try {
-    initialize();
     const parsed = parseAlarmInput(query);
     if (!parsed.ok) {
       await showToast({

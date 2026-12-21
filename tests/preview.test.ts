@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { it, expect, vi } from "vitest";
 import { spawn } from "node:child_process";
-import { previewSound, stopSoundPreview } from "../src/backend/scheduler";
+import { previewSound, stopSoundPreview } from "../src/backend/ring";
 vi.mock("node:child_process", () => ({
   spawn: vi.fn(() => Object.assign(new EventEmitter(), { kill: vi.fn() })),
 }));

@@ -6,21 +6,18 @@ import {
   rmSync,
   statSync,
 } from "node:fs";
-import { homedir } from "node:os";
+
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import {
-  DEFAULT_SETTINGS,
-  type Alarm,
-  type StoreData,
-  type AlarmSettings,
-  type RunnerLock,
-  type StopSignal,
-} from "./types";
+import type { Alarm, StoreData, RunnerLock } from "./types";
+
+let supportPath: string | undefined;
+export function setDataDir(path: string) {
+  supportPath = path;
+}
 export function getDataDir() {
-  const dir =
-    process.env.RAYCAST_ALARM_DATA_DIR ||
-    join(homedir(), ".config", "raycast-alarm");
+  const dir = process.env.RAYCAST_ALARM_DATA_DIR || supportPath;
+  if (!dir) throw Error("Alarm storage has not been initialized");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
 }
@@ -46,8 +43,8 @@ const write = (file: string, data: unknown) =>
 export function withLock<T>(
   fn: () => T,
   name = "store.lock",
-  timeoutMs = name === "schedule.lock" ? 15000 : 2000,
-  staleMs = name === "schedule.lock" ? 30000 : 10000,
+  timeoutMs = 2000,
+  staleMs = 10000,
 ): T {
   const dir = join(getDataDir(), name),
     deadline = Date.now() + timeoutMs;
@@ -96,13 +93,21 @@ export function withLock<T>(
     rmSync(dir, { recursive: true, force: true });
   }
 }
-export const readStore = () =>
-  read<StoreData>("alarms.json", {
+export function readStore() {
+  const data = read<StoreData>("alarms.json", {
     version: 1,
     revision: 0,
     alarms: [],
     updatedAt: new Date().toISOString(),
   });
+  if (
+    data?.version !== 1 ||
+    !Array.isArray(data.alarms) ||
+    !Number.isInteger(data.revision)
+  )
+    throw Error("Invalid alarm data. The saved file has been left unchanged.");
+  return data;
+}
 export function updateStore(
   change: (rows: Alarm[]) => Alarm[],
   guard?: Pick<Alarm, "id" | "triggerToken">,
@@ -126,15 +131,8 @@ export function updateStore(
     return data;
   });
 }
-export const readSettings = () => read("settings.json", DEFAULT_SETTINGS);
-export const writeSettings = (s: AlarmSettings) => write("settings.json", s);
 export const readRunnerLock = () =>
   read<RunnerLock | null>("runner.lock.json", null);
 export const writeRunnerLock = (r: RunnerLock) => write("runner.lock.json", r);
 export const clearRunnerLock = () =>
   rmSync(join(getDataDir(), "runner.lock.json"), { force: true });
-export const readStopSignal = () =>
-  read<StopSignal | null>("stop-signal.json", null);
-export const writeStopSignal = (s: StopSignal) => write("stop-signal.json", s);
-export const clearStopSignal = () =>
-  rmSync(join(getDataDir(), "stop-signal.json"), { force: true });

@@ -164,7 +164,7 @@ export const findNextScheduledAlarm = (rows: Alarm[]) => scheduled(rows)[0];
 export const findDueAlarms = (rows: Alarm[], now: Date) =>
   scheduled(rows).filter((a) => Date.parse(a.nextTriggerAt!) <= +now);
 
-type FormPatch = { explicitDate?: boolean; isRelative?: boolean } & Partial<
+type FormPatch = { hasExplicitDate?: boolean; isRelative?: boolean } & Partial<
   Fields &
     Pick<
       Alarm,
@@ -177,7 +177,7 @@ type FormPatch = { explicitDate?: boolean; isRelative?: boolean } & Partial<
 >;
 export function updateAlarmFromForm(
   existing: Alarm,
-  { triggerAt, explicitDate, isRelative, ...patch }: FormPatch,
+  { triggerAt, hasExplicitDate, isRelative, ...patch }: FormPatch,
   now = new Date(),
 ) {
   const edited = { ...existing, ...patch, updatedAt: now.toISOString() };
@@ -190,7 +190,7 @@ export function updateAlarmFromForm(
     edited.recurrence.kind === existing.recurrence.kind &&
     days(edited) === days(existing) &&
     !isRelative &&
-    (!explicitDate || triggerAt?.toISOString() === existing.nextTriggerAt)
+    (!hasExplicitDate || triggerAt?.toISOString() === existing.nextTriggerAt)
   )
     return edited;
   return existing.enabled

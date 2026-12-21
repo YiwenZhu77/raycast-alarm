@@ -1,101 +1,125 @@
-import { it, expect } from "vitest";
-import { execFileSync } from "node:child_process";
-import { writeFileSync, readFileSync } from "node:fs";
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { it, expect, vi, afterEach } from "vitest";
+import { writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { buildRunnerScript } from "../src/backend/runner-source";
-import { ensureRunnerDeployed } from "../src/backend/scheduler";
-import {
-  getDataDir,
-  readRunnerLock,
-  readStore,
-  updateStore,
-} from "../src/core/store";
-import { createAlarmFromFields } from "../src/core/state-machine";
-it.each(["native", "fallback"])(
-  "runs standalone with %s UI, batches without firing early, and reloads separately",
-  (mode) => {
-    const file = ensureRunnerDeployed(buildRunnerScript());
-    const mock = join(getDataDir(), "mock.mjs");
-    writeFileSync(
-      mock,
-      `
-import cp from 'node:child_process'
-import {syncBuiltinESMExports} from 'node:module'
-import {EventEmitter} from 'node:events'
-cp.execFileSync=()=>{throw Error("Unexpected subprocess")}
-cp.spawn=(file,args,opts)=>{
-const proc=Object.assign(new EventEmitter(),{pid:42,stderr:{resume(){}},stdout:new EventEmitter(),exitCode:null,signalCode:null,unref(){},kill(){console.log("kill",file);queueMicrotask(()=>proc.emit("close"))}})
-console.log(file,args[0],Date.now(),args[1])
-if(file.endsWith("alarm-alert")){
- if("${mode}"==="fallback") queueMicrotask(()=>proc.emit("error",Error("missing")))
- else proc.stdin=Object.assign(new EventEmitter(),{end(input){
-   const data=JSON.parse(input)
-   console.log(data.badgeText,data.titleText,data.lines[0])
-   setTimeout(()=>{proc.stdout.emit("data",JSON.stringify({action:"snooze",minutes:data.snoozeMinutes}));proc.exitCode=0;proc.emit("close")},30)
- }})
+import { getDataDir, readStore, updateStore } from "../src/core/store";
+import { createAlarmFromFields, dismissAlarm } from "../src/core/state-machine";
+import { useAlarms } from "../src/lib/use-alarms";
+import { changeAlarm } from "../src/lib/preferences";
+import { environment, launchCommand } from "@raycast/api";
+import { showFailureToast } from "@raycast/utils";
+
+vi.mock("node:child_process", () => ({
+  spawn: vi.fn(() => ({ on: vi.fn() })),
+}));
+vi.mock("@raycast/utils", () => ({ showFailureToast: vi.fn() }));
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+const file = join(getDataDir(), "alarms.json");
+let root: ReturnType<typeof createRoot>;
+function mount(showHud?: (payload: string) => Promise<string>) {
+  const renders: ReturnType<typeof useAlarms>[] = [];
+  function Probe() {
+    const view = useAlarms(showHud);
+    renders.push(view);
+    if (view.error && renders.length === 2)
+      expect(showFailureToast).not.toHaveBeenCalled();
+    return null;
+  }
+  root = createRoot(document.createElement("div"));
+  act(() => root.render(createElement(Probe)));
+  return { renders, latest: () => renders.at(-1)! };
 }
-if(file.endsWith('osascript')){
- console.log(args.slice(args.indexOf("--")+1).join(" "))
- setTimeout(()=>{proc.stdout.emit('data','Snooze 5 min');proc.exitCode=0;proc.emit('close')},30)
-}
-return proc
-}
-syncBuiltinESMExports()
-`,
-    );
-    const time = Date.now() + 250;
-    updateStore(() =>
-      [0, 100].map((delta) =>
-        createAlarmFromFields({
-          title: 'quote " & 茶',
-          tags: [],
-          triggerAt: new Date(time + delta),
-          hour: 8,
-          minute: 0,
-          second: 0,
-          recurrence: { kind: "none" },
-        }),
-      ),
-    );
-    const output = execFileSync(process.execPath, ["--import", mock, file], {
-      encoding: "utf8",
-      timeout: 4000,
-    });
-    expect(output).toContain(mode === "native" ? "2 ALARMS" : "2 alarms");
-    expect(output).toContain("茶");
-    expect(output.match(/osascript -e/g) ?? []).toHaveLength(
-      mode === "native" ? 0 : 1,
-    );
-    expect(Number(output.match(/afplay -v (\d+)/)?.[1])).toBeGreaterThanOrEqual(
-      time + 100,
-    );
-    expect(output).toContain("kill /usr/bin/afplay");
-    expect(output).toContain("--reload");
-    expect(readStore().alarms.map((a) => a.status)).toEqual([
-      "snoozed",
-      "snoozed",
-    ]);
-    expect(readRunnerLock()).toBeNull();
-  },
-);
-it("persists helper failure diagnostics even with detached stderr", () => {
-  const file = ensureRunnerDeployed(buildRunnerScript());
-  const mock = join(getDataDir(), "fail-reload.mjs");
-  writeFileSync(
-    mock,
-    `import cp from 'node:child_process'
- import {syncBuiltinESMExports} from 'node:module'
- cp.execFileSync=()=>{throw Error("launchctl failure")}
- syncBuiltinESMExports()`,
-  );
-  expect(() =>
-    execFileSync(process.execPath, ["--import", mock, file, "--reload", "0"], {
-      stdio: "ignore",
+afterEach(() => {
+  act(() => root.unmount());
+  rmSync(file, { force: true });
+  vi.clearAllMocks();
+});
+it("shows the load error only after render, deduplicates it, and recovers on retry", () => {
+  writeFileSync(file, "{");
+  const { renders, latest } = mount();
+  expect(renders[0].isLoading).toBe(true);
+  expect(latest().error).toBeInstanceOf(Error);
+  expect(latest().isLoading).toBe(false);
+  expect(showFailureToast).toHaveBeenCalledOnce();
+  act(() => {
+    latest().refresh();
+  });
+  expect(showFailureToast).toHaveBeenCalledOnce();
+  rmSync(file);
+  act(() => {
+    latest().refresh();
+  });
+  expect(latest().error).toBeUndefined();
+  expect(latest().rows).toEqual([]);
+});
+it("shows the claimed ringing batch while awaiting Swift, refreshes after external dismissal", async () => {
+  updateStore(() => [
+    createAlarmFromFields({
+      title: "茶",
+      tags: [],
+      triggerAt: new Date(),
+      hour: 8,
+      minute: 0,
+      second: 0,
+      recurrence: { kind: "none" },
     }),
-  ).toThrow();
-  expect(
-    JSON.parse(
-      readFileSync(join(getDataDir(), "scheduler-status.json"), "utf8"),
-    ).error,
-  ).toContain("launchctl failure");
+  ]);
+  let finish!: (answer: string) => void;
+  const hud = vi.fn(
+    () =>
+      new Promise<string>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const { latest } = mount(hud);
+  expect(latest().rows[0].status).toBe("ringing");
+  expect(latest().isLoading).toBe(true);
+  await act(async () => {
+    const current = environment.commandName;
+    try {
+      Object.assign(environment, { commandName: "manage-alarms" });
+      await changeAlarm(latest().rows[0], dismissAlarm);
+      expect(launchCommand).not.toHaveBeenCalled();
+    } finally {
+      Object.assign(environment, { commandName: current });
+    }
+    latest().refresh();
+  });
+  expect(readStore().alarms[0].status).toBe("completed");
+  expect(hud).toHaveBeenCalledOnce();
+  await act(async () => {
+    finish('{"action":"external"}');
+  });
+  expect(latest().isLoading).toBe(false);
+  expect(latest().rows[0].status).toBe("completed");
+});
+
+it("clears the ringing indicator after the Swift helper fails", async () => {
+  updateStore(() => [
+    createAlarmFromFields({
+      title: "茶",
+      tags: [],
+      triggerAt: new Date(),
+      hour: 8,
+      minute: 0,
+      second: 0,
+      recurrence: { kind: "none" },
+    }),
+  ]);
+  let fail!: (reason: Error) => void;
+  const { latest } = mount(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+  );
+  expect(latest().rows[0].status).toBe("ringing");
+  await act(async () => {
+    fail(Error("HUD unavailable"));
+  });
+  expect(latest().rows[0].status).toBe("auto_snoozing");
+  expect(latest().isLoading).toBe(false);
+  expect(latest().error?.message).toBe("HUD unavailable");
 });
